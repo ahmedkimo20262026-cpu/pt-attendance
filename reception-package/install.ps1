@@ -8,7 +8,7 @@ $log = @()
 function Log($m) { $script:log += ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $m) }
 
 # --- read the URL ---
-$url = "http://192.168.1.48:3000"
+$url = "https://pt-attendance-production-f1333c49.up.railway.app"
 $urlFile = Join-Path $here "app-url.txt"
 if (Test-Path $urlFile) {
   $line = Get-Content $urlFile -Encoding UTF8 | Where-Object { $_.Trim() -ne "" } | Select-Object -First 1
