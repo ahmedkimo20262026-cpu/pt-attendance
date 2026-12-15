@@ -2,14 +2,14 @@
    نظام متابعة الحضور - تصميم متجاوب (لابتوب + موبايل)
    ============================================================ */
 :root {
-  --bg: #eef2f5;
-  --card: #ffffff;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --line: #e2e8f0;
-  --brand: #0f766e;
-  --brand-2: #14b8a6;
-  --brand-soft: #ccfbf1;
+  --bg: #090b0f;
+  --card: #151821;
+  --ink: #f7f3df;
+  --muted: #b6b1a0;
+  --line: #30333c;
+  --brand: #b99a32;
+  --brand-2: #f0cf58;
+  --brand-soft: #2d2918;
   --coach: #2563eb;
   --coach-soft: #dbeafe;
   --rec: #16a34a;
@@ -33,6 +33,12 @@ html, body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background:
+    radial-gradient(900px 420px at 50% -10%, rgba(240,207,88,.09), transparent 65%),
+    linear-gradient(180deg, #080a0d 0%, #11131a 100%);
 }
 
 button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
@@ -70,26 +76,28 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
   justify-content: center;
   padding: 24px 16px;
   background:
-    radial-gradient(1200px 500px at 50% -10%, #ccfbf1 0%, transparent 60%),
-    var(--bg);
+    radial-gradient(900px 420px at 50% -10%, rgba(240,207,88,.12), transparent 65%),
+    linear-gradient(160deg, #080a0d 0%, #171a22 100%);
 }
 .login-card {
   width: 100%;
   max-width: 430px;
-  background: var(--card);
+  background: rgba(21,24,33,.96);
   border-radius: 24px;
-  box-shadow: var(--shadow);
+  box-shadow: 0 18px 60px rgba(0,0,0,.48), 0 0 0 1px rgba(240,207,88,.12);
+  border: 1px solid rgba(240,207,88,.14);
   padding: 26px 22px 24px;
 }
 .brand-mark {
-  width: 62px; height: 62px;
+  width: 118px; height: 118px;
   margin: 0 auto 12px;
-  border-radius: 20px;
-  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  border-radius: 50%;
+  background: #080a0d;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 28px; font-weight: 800;
-  box-shadow: 0 8px 20px rgba(15, 118, 110, .35);
+  box-shadow: 0 10px 26px rgba(0,0,0,.5), 0 0 0 2px rgba(240,207,88,.18);
+  overflow: hidden;
 }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; }
 .login-card h1 { text-align: center; font-size: 20px; }
 .login-card .sub { text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 18px; }
 
@@ -107,7 +115,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
   padding: 11px 13px;
   border: 1.5px solid var(--line);
   border-radius: 12px;
-  background: #fff;
+  background: #1d2029;
+  color: var(--ink);
   outline: none;
   transition: border-color .15s, box-shadow .15s;
 }
@@ -122,7 +131,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   padding: 11px 18px;
   border-radius: 12px;
-  background: var(--brand);
+  background: linear-gradient(135deg, #9f8120, #e1be46);
   color: #fff;
   font-weight: 700;
   font-size: 15px;
@@ -143,11 +152,12 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 
 .topbar {
   position: sticky; top: 0; z-index: 50;
-  background: var(--brand);
+  background: linear-gradient(90deg, #080a0d, #1d1d1a 55%, #080a0d);
   color: #fff;
   padding: 12px 16px;
   display: flex; align-items: center; gap: 12px;
-  box-shadow: 0 2px 12px rgba(15, 118, 110, .28);
+  box-shadow: 0 2px 16px rgba(0,0,0,.45);
+  border-bottom: 1px solid rgba(240,207,88,.22);
 }
 .topbar .tb-title { font-weight: 700; font-size: 16px; flex: 1; min-width: 0; }
 .topbar .tb-title small { display: block; font-weight: 400; font-size: 11.5px; opacity: .82; }
@@ -171,7 +181,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 .bottom-nav {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
   height: var(--nav-h);
-  background: rgba(255,255,255,.96);
+  background: rgba(16,18,24,.97);
   backdrop-filter: blur(10px);
   border-top: 1px solid var(--line);
   display: flex;
@@ -299,7 +309,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 
 /* ---------------------------------------------------------- detail */
 .detail-head {
-  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  background: linear-gradient(135deg, #0a0c10, #27231a);
   color: #fff;
   border-radius: var(--radius);
   padding: 17px;

@@ -94,7 +94,7 @@ function emptyDb() {
   return {
     version: 1,
     settings: {
-      appName: 'نظام متابعة الحضور',
+      appName: 'CrossFit Oxygen C2',
       month: 12,
       year: 2026,
       compareFrom: '',
