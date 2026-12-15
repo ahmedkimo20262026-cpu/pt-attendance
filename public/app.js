@@ -78,6 +78,7 @@ const S = {
   me: null,
   state: null,
   users: [],
+  publicClients: [],
   pendingClientId: new URLSearchParams(location.search).get('client') || '',
   publicClient: null,
   view: 'home',
@@ -174,6 +175,11 @@ async function syncFromServer() {
 async function loadUsers() {
   const r = await fetch('/api/users');
   S.users = await r.json();
+}
+
+async function loadPublicClients() {
+  const r = await fetch('/api/public/clients');
+  if (r.ok) S.publicClients = await r.json();
 }
 
 async function download(url, filename) {
@@ -302,12 +308,18 @@ function renderLogin() {
     { id: 'manager', label: 'المديرون' },
     { id: 'coach', label: 'الكباتن' },
     { id: 'reception', label: 'الريسيبشن' },
+    { id: 'client', label: 'العملاء' },
   ].filter((r) => S.users.some((u) => u.role === r.id));
+  if (!roles.some((r) => r.id === 'client') && S.publicClients.length) {
+    roles.push({ id: 'client', label: 'العملاء' });
+  }
 
-  if (!S.users.some((u) => u.role === S.loginRole)) {
+  if (S.loginRole !== 'client' && !S.users.some((u) => u.role === S.loginRole)) {
     S.loginRole = roles.length ? roles[0].id : 'manager';
   }
-  const names = S.users.filter((u) => u.role === S.loginRole);
+  const names = S.loginRole === 'client'
+    ? S.publicClients
+    : S.users.filter((u) => u.role === S.loginRole);
   if (!names.some((n) => n.name === S.loginName)) S.loginName = names.length ? names[0].name : '';
 
   root.innerHTML = `
@@ -329,8 +341,8 @@ function renderLogin() {
             </select>
           </div>
           <div class="field">
-            <label>الرقم السري</label>
-            <input name="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••" required>
+            <label>${S.loginRole === 'client' ? 'الكود / الرقم السري' : 'الرقم السري'}</label>
+            <input name="pin" type="${S.loginRole === 'client' ? 'password' : 'password'}" inputmode="text" autocomplete="${S.loginRole === 'client' ? 'off' : 'current-password'}" placeholder="${S.loginRole === 'client' ? 'كود العميل' : '••••'}" required>
           </div>
           <button class="btn" type="submit" id="loginBtn">دخول</button>
         </form>
@@ -351,6 +363,22 @@ function renderLogin() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spin"></span>';
     try {
+      if (S.loginRole === 'client') {
+        const r = await fetch('/api/public/client-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: form.elements['name'].value,
+            code: form.elements['pin'].value,
+          }),
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || 'بيانات الدخول غير صحيحة');
+        S.publicClient = j;
+        S.pendingClientId = '';
+        renderPublicClient();
+        return;
+      }
       const r = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1591,6 +1619,9 @@ async function boot() {
   try {
     await loadUsers();
   } catch (e) { /* server not ready */ }
+  try {
+    await loadPublicClients();
+  } catch (e) { /* public client list unavailable */ }
 
   if (S.pendingClientId) {
     try {
