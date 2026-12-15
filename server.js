@@ -801,6 +801,28 @@ function filterDates(arr, from, to) {
 async function handleApi(req, res, url) {
   const seg = url.pathname.split('/').filter(Boolean); // api, action...
 
+  if (req.method === 'GET' && seg[1] === 'public' && seg[2] === 'client') {
+    const id = cleanStr(url.searchParams.get('id'), 40);
+    const c = db.clients.find((x) => x.id === id && x.active !== false);
+    if (!c) return sendJson(res, 404, { error: 'العميل غير موجود' });
+    const coachAttended = Array.isArray(c.attCoach) ? c.attCoach.length : 0;
+    const recAttended = Array.isArray(c.attRec) ? c.attRec.length : 0;
+    const attended = Math.max(coachAttended, recAttended);
+    const sessions = toInt(c.sessions, 0, 5000) || 0;
+    return sendJson(res, 200, {
+      id: c.id,
+      name: c.name,
+      code: c.code || '',
+      captainName: captainName(c.captainId),
+      subStart: c.subStart || '',
+      subEnd: c.subEnd || '',
+      sessions,
+      attended,
+      remaining: Math.max(0, sessions - attended),
+      active: c.active !== false,
+    });
+  }
+
   if (req.method === 'GET' && seg[1] === 'state') {
     const a = auth(req);
     if (!a) return sendJson(res, 401, { error: 'انتهت الجلسة' });

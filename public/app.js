@@ -78,6 +78,8 @@ const S = {
   me: null,
   state: null,
   users: [],
+  pendingClientId: new URLSearchParams(location.search).get('client') || '',
+  publicClient: null,
   view: 'home',
   params: {},
   side: 'coach',
@@ -191,6 +193,28 @@ function appPublicUrl() {
   return location.origin + '/';
 }
 
+function clientPublicUrl(clientId) {
+  return location.origin + '/?client=' + encodeURIComponent(clientId);
+}
+
+function openPendingClient() {
+  if (!S.pendingClientId) return false;
+  const id = S.pendingClientId;
+  const c = clients().find((x) => x.id === id);
+  if (!c) {
+    S.pendingClientId = '';
+    toast('العميل غير موجود أو خارج نطاق حسابك', 'err');
+    return false;
+  }
+  S.pendingClientId = '';
+  S.view = 'client';
+  S.params = { id };
+  const url = new URL(location.href);
+  url.searchParams.delete('client');
+  history.replaceState({}, '', url.pathname + url.search + url.hash);
+  return true;
+}
+
 function qrImageUrl(url, size) {
   return 'https://api.qrserver.com/v1/create-qr-code/?size=' + (size || 260) +
     'x' + (size || 260) + '&format=png&data=' + encodeURIComponent(url);
@@ -215,6 +239,61 @@ function openAppQrModal() {
   document.body.appendChild(back);
   back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
   back.querySelector('[data-x="cancel"]').addEventListener('click', () => back.remove());
+}
+
+function openClientQrModal(c) {
+  if (!c) return;
+  const url = clientPublicUrl(c.id);
+  const qr = qrImageUrl(url, 300);
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal" style="text-align:center">
+      <h3>باركود العميل — ${esc(c.name)}</h3>
+      <img src="${qr}" alt="باركود العميل" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
+      <div class="note" style="margin:12px 0">مسح الباركود يفتح بيانات العميل وعدد الجلسات بدون صلاحية تعديل.</div>
+      <div class="m-actions" style="justify-content:center">
+        <a class="btn" href="${qr}" target="_blank" rel="noopener">فتح / تنزيل الباركود</a>
+        <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
+      </div>
+    </div>`;
+  document.body.appendChild(back);
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+  back.querySelector('[data-x="cancel"]').addEventListener('click', () => back.remove());
+}
+
+function renderPublicClient() {
+  const c = S.publicClient;
+  if (!c) {
+    root.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="empty"><div class="big">😕</div>العميل غير موجود</div></div></div>`;
+    return;
+  }
+  const progress = c.sessions ? Math.min(100, Math.round((c.attended / c.sessions) * 100)) : 0;
+  root.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-card" style="max-width:520px;text-align:right">
+        <div style="text-align:center">
+          <div class="brand-mark">✓</div>
+          <h1>${esc(c.name)}</h1>
+          <div class="sub">${esc(c.captainName || '—')} · كود ${esc(c.code || '—')}</div>
+        </div>
+        <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat"><div class="n">${c.sessions || 0}</div><div class="l">عدد الجلسات</div></div>
+          <div class="stat blue"><div class="n">${c.attended || 0}</div><div class="l">حضر</div></div>
+          <div class="stat ${c.remaining > 0 ? 'red' : ''}"><div class="n">${c.remaining || 0}</div><div class="l">الجلسات المتبقية</div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">بيانات الاشتراك</div>
+          <div class="kv"><span class="k">الكابتن</span><span class="v">${esc(c.captainName || '—')}</span></div>
+          <div class="kv"><span class="k">الكود / الرقم</span><span class="v">${esc(c.code || '—')}</span></div>
+          <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${esc(c.subStart ? fmtShort(c.subStart) : '—')}</span></div>
+          <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${esc(c.subEnd ? fmtShort(c.subEnd) : '—')}</span></div>
+          <div class="kv"><span class="k">الحالة</span><span class="v">${c.active ? (c.subEnd && c.subEnd < todayStr() ? 'منتهي' : 'نشط') : 'ملغي'}</span></div>
+          ${c.sessions ? `<div class="bar" style="margin-top:14px"><i class="${c.remaining === 0 ? 'over' : progress > 85 ? 'warn' : ''}" style="width:${progress}%"></i></div>` : ''}
+        </div>
+        <div class="note" style="text-align:center">هذه الصفحة للعرض فقط ولا يمكن تعديل أي بيانات منها.</div>
+      </div>
+    </div>`;
 }
 
 /* ------------------------------------------------------------------ login */
@@ -283,6 +362,7 @@ function renderLogin() {
       localStorage.setItem('pt_token', j.token);
       await loadState();
       S.view = 'home';
+      openPendingClient();
       render();
       connectSSE();
       toast('أهلاً ' + j.me.name, 'ok');
@@ -619,6 +699,7 @@ function clientHtml() {
         ${isExpired(c) ? '<span class="badge" style="background:#fecaca;color:#b91c1c">منتهي الصلاحية</span>' : ''}
         ${c.active === false ? '<span class="badge" style="background:#e2e8f0;color:#475569">ملغي</span>' : ''}
       </div>
+      <button class="btn xs outline" data-act="open-client-qr" data-id="${c.id}" style="margin-top:10px">باركود العميل</button>
     </div>
 
     <div class="stats">
@@ -1312,6 +1393,11 @@ root.addEventListener('click', async (e) => {
 
     if (act === 'open-app-qr') { openAppQrModal(); return; }
 
+    if (act === 'open-client-qr') {
+      openClientQrModal(clients().find((x) => x.id === t.dataset.id));
+      return;
+    }
+
     if (act === 'add-client') { openClientModal(null); return; }
 
     if (act === 'edit-client') { openClientModal(clients().find((x) => x.id === t.dataset.id)); return; }
@@ -1506,9 +1592,26 @@ async function boot() {
     await loadUsers();
   } catch (e) { /* server not ready */ }
 
+  if (S.pendingClientId) {
+    try {
+      const r = await fetch('/api/public/client?id=' + encodeURIComponent(S.pendingClientId));
+      if (!r.ok) throw new Error('العميل غير موجود');
+      S.publicClient = await r.json();
+      S.pendingClientId = '';
+      renderPublicClient();
+      return;
+    } catch (e) {
+      S.pendingClientId = '';
+      S.publicClient = null;
+      root.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="empty"><div class="big">😕</div>${esc(e.message || 'العميل غير موجود')}</div></div></div>`;
+      return;
+    }
+  }
+
   if (S.token) {
     try {
       await loadState();
+      openPendingClient();
       render();
       connectSSE();
       return;
