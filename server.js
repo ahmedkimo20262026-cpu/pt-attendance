@@ -341,12 +341,13 @@ function clientView(c, acc) {
     createdAt: c.createdAt || '',
   };
   if (acc.role === 'manager') {
-    // المبالغ للمدير فقط — لا تُرسل لبقية الأدوار إطلاقًا
     out.total = c.total || 0;
     out.paid = c.paid || 0;
     out.attCoach = c.attCoach || [];
     out.attRec = c.attRec || [];
   } else if (acc.role === 'coach') {
+    out.total = c.total || 0;
+    out.paid = c.paid || 0;
     out.attCoach = c.attCoach || [];
   } else {
     out.attRec = c.attRec || [];
@@ -410,6 +411,13 @@ function sideField(role, side) {
 function normalizeClientInput(data, existing, acc) {
   const c = existing || {};
   const isMgr = !!acc && acc.role === 'manager';
+  const canEditMoney = isMgr || (!!acc && acc.role === 'coach' && !!existing && existing.captainId === acc.refId);
+  if (acc && acc.role === 'coach' && existing && data._moneyOnly === true) {
+    return Object.assign({}, c, {
+      total: toMoney(data.total),
+      paid: toMoney(data.paid),
+    });
+  }
   const out = {
     name: cleanStr(data.name, 120),
     code: cleanStr(data.code, 40),
@@ -417,9 +425,9 @@ function normalizeClientInput(data, existing, acc) {
     subStart: isIsoDate(data.subStart) ? data.subStart : '',
     subEnd: isIsoDate(data.subEnd) ? data.subEnd : '',
     sessions: toInt(data.sessions, 0, 5000) || 0,
-    // المبالغ: للمدير فقط — غيرها تُتجاهل وتُحفظ القيم القديمة
-    total: isMgr ? toMoney(data.total) : (c.total || 0),
-    paid: isMgr ? toMoney(data.paid) : (c.paid || 0),
+    // المبلغ متاح للمدير ولكل كابتن على عملائه المربوطين فقط
+    total: canEditMoney ? toMoney(data.total) : (c.total || 0),
+    paid: canEditMoney ? toMoney(data.paid) : (c.paid || 0),
     notes: cleanStr(data.notes, 500),
     active: data.active === undefined ? (c.active !== false) : !!data.active,
   };
@@ -440,7 +448,8 @@ const ops = {
     if (id) {
       const c = findClient(id);
       canTouchClient(acc, c);
-      if (acc.role !== 'manager' && acc.role !== 'reception') {
+      if (acc.role !== 'manager' && acc.role !== 'reception' &&
+          !(acc.role === 'coach' && data._moneyOnly === true)) {
         throw new HttpError(403, 'يمكنك إضافة عملاء فقط، لا التعديل على بيانات موجودة');
       }
       const fields = normalizeClientInput(data, c, acc);

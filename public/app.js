@@ -508,7 +508,8 @@ function clientsHtml() {
     .concat(captains().map((c) => `<option value="${c.id}" ${S.capFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
     .join('');
 
-  const totalDue = S.me.role === 'manager'
+  const canSeeMoney = S.me.role === 'manager' || S.me.role === 'coach';
+  const totalDue = canSeeMoney
     ? list.reduce((s, c) => s + dueOf(c), 0) : 0;
 
   return `
@@ -532,7 +533,7 @@ function clientCardHtml(c) {
   const total = c.sessions || 0;
   const pct = total ? Math.min(100, Math.round((att / total) * 100)) : 0;
   const due = dueOf(c);
-  const canSeeMoney = S.me.role === 'manager';
+  const canSeeMoney = S.me.role === 'manager' || S.me.role === 'coach';
 
   return `
     <div class="row open" data-act="open-client" data-id="${c.id}">
@@ -568,9 +569,9 @@ function clientHtml() {
   const att = attendedOf(c);
   const total = c.sessions || 0;
   const due = dueOf(c);
-  const canEditMoney = S.me.role === 'manager';
+  const canEditMoney = S.me.role === 'manager' || S.me.role === 'coach';
   const canEditInfo = S.me.role === 'manager' || S.me.role === 'reception';
-  const showMoney = S.me.role === 'manager';
+  const showMoney = S.me.role === 'manager' || S.me.role === 'coach';
 
   return `
     <button class="btn ghost sm" data-act="nav" data-view="clients" style="margin-bottom:12px">› رجوع للعملاء</button>
@@ -1358,6 +1359,7 @@ function openMoneyModal(c) {
         id: c.id, name: c.name, code: c.code, captainId: c.captainId,
         subStart: c.subStart, subEnd: c.subEnd, sessions: c.sessions,
         total: fd.get('total'), paid: fd.get('paid'), notes: c.notes, active: c.active,
+        _moneyOnly: true,
       });
       await refresh();
       toast('تم حفظ المبالغ', 'ok');
