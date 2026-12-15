@@ -187,6 +187,36 @@ async function download(url, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 8000);
 }
 
+function appPublicUrl() {
+  return location.origin + '/';
+}
+
+function qrImageUrl(url, size) {
+  return 'https://api.qrserver.com/v1/create-qr-code/?size=' + (size || 260) +
+    'x' + (size || 260) + '&format=png&data=' + encodeURIComponent(url);
+}
+
+function openAppQrModal() {
+  const url = appPublicUrl();
+  const qr = qrImageUrl(url, 300);
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal" style="text-align:center">
+      <h3>باركود فتح التطبيق</h3>
+      <img src="${qr}" alt="باركود التطبيق" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
+      <div style="direction:ltr;word-break:break-all;margin:12px 0">${esc(url)}</div>
+      <div class="m-actions" style="justify-content:center">
+        <a class="btn" href="${qr}" target="_blank" rel="noopener">فتح / تنزيل الباركود</a>
+        <a class="btn outline" href="${esc(url)}" target="_blank" rel="noopener">فتح التطبيق</a>
+        <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
+      </div>
+    </div>`;
+  document.body.appendChild(back);
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+  back.querySelector('[data-x="cancel"]').addEventListener('click', () => back.remove());
+}
+
 /* ------------------------------------------------------------------ login */
 function renderLogin() {
   const roles = [
@@ -227,6 +257,10 @@ function renderLogin() {
         </form>
         <div class="note" style="margin-top:14px;text-align:center">
           البيانات محفوظة على خادم المنشأة ومتزامنة بين جميع الأجهزة
+        </div>
+        <div style="margin-top:16px;text-align:center">
+          <img src="${qrImageUrl(appPublicUrl(), 150)}" alt="باركود رابط التطبيق" style="width:150px;height:150px;border:1px solid var(--line);border-radius:10px;padding:6px;background:white">
+          <div class="sub" style="margin:8px 0 0">امسح الباركود لفتح التطبيق على الموبايل</div>
         </div>
       </div>
     </div>`;
@@ -950,7 +984,19 @@ function settingsMgrHtml() {
       <div class="field"><label>الرقم السري الجديد</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
       <div class="field"><label>تأكيد الرقم الجديد</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
       <button class="btn outline" type="submit">تغيير الرقم السري</button>
-    </form>`;
+    </form>
+
+    <div class="card">
+      <div class="card-title">باركود فتح التطبيق</div>
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <img src="${qrImageUrl(appPublicUrl(), 180)}" alt="باركود رابط التطبيق" style="width:180px;height:180px;border-radius:10px;border:1px solid var(--line)">
+        <div>
+          <div class="note" style="margin-bottom:10px">امسح الباركود بكاميرا الموبايل لفتح التطبيق مباشرة من أي شبكة.</div>
+          <a class="btn sm outline" href="${esc(appPublicUrl())}" target="_blank" rel="noopener">فتح الرابط</a>
+          <button class="btn sm" type="button" data-act="open-app-qr">عرض ونسخ الباركود</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 function dataMgrHtml() {
@@ -1263,6 +1309,8 @@ root.addEventListener('click', async (e) => {
       toast('تم حذف التاريخ', '');
       return;
     }
+
+    if (act === 'open-app-qr') { openAppQrModal(); return; }
 
     if (act === 'add-client') { openClientModal(null); return; }
 
