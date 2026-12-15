@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تطبيق نظام متابعة الحضور</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  body { background: linear-gradient(160deg, #0d7377, #14a098); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .card { background: #fff; border-radius: 20px; max-width: 460px; width: 100%; padding: 28px 24px; box-shadow: 0 20px 50px rgba(0,0,0,.25); text-align: center; }
+  h1 { color: #0d7377; font-size: 22px; margin-bottom: 6px; }
+  .sub { color: #64748b; font-size: 14px; margin-bottom: 18px; }
+  .url { display: block; background: #f1f5f9; border: 2px dashed #0d7377; border-radius: 12px; padding: 12px; font-size: 16px; font-weight: bold; color: #0d7377; direction: ltr; text-decoration: none; margin-bottom: 16px; word-break: break-all; }
+  .open { display: inline-block; background: #0d7377; color: #fff; font-size: 18px; font-weight: bold; padding: 14px 34px; border-radius: 12px; text-decoration: none; margin-bottom: 20px; }
+  .open:active { transform: scale(.97); }
+  .qr { margin: 0 auto 18px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px; width: fit-content; }
+  .qr img { display: block; width: 180px; height: 180px; }
+  .qr small { display: block; color: #64748b; margin-top: 6px; font-size: 12px; }
+  .steps { text-align: right; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+  .steps h2 { font-size: 15px; color: #0f172a; margin: 12px 0 6px; }
+  .steps h2:first-child { margin-top: 0; }
+  .steps ol { padding-right: 20px; font-size: 14px; color: #475569; line-height: 1.9; }
+  .note { background: #fef9c3; border-radius: 10px; padding: 10px; font-size: 13px; color: #854d0e; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>نظام متابعة الحضور</h1>
+  <div class="sub">افتح التطبيق أو امسح الـ QR بكاميرا الموبايل</div>
+
+  <!-- ================== غيّر الرابط هنا لو تغيّر ================== -->
+  <a class="url" id="appLink" href="#">http://192.168.1.48:3000</a>
+  <a class="open" id="openBtn" href="#">🔓 افتح التطبيق الآن</a>
+  <!-- ============================================================ -->
+
+  <div class="qr">
+    <img id="qrImg" alt="QR">
+    <small>امسح الكود بكاميرا الموبايل</small>
+  </div>
+
+  <div class="steps">
+    <h2>📱 أندرويد</h2>
+    <ol>
+      <li>افتح الرابط في Chrome</li>
+      <li>⋮ ← "إضافة إلى الشاشة الرئيسية"</li>
+      <li>"تثبيت" — وتظهر الأيقونة</li>
+    </ol>
+
+    <h2>🍎 آيفون / آيباد</h2>
+    <ol>
+      <li>افتح الرابط في <b>Safari</b></li>
+      <li>زر المشاركة ← "إضافة إلى الشاشة الرئيسية"</li>
+      <li>"إضافة" — وتظهر الأيقونة</li>
+    </ol>
+
+    <h2>💻 كمبيوتر ويندوز</h2>
+    <ol>
+      <li>شغّل ملف <b>تثبيت-على-ويندوز.bat</b> من الحزمة</li>
+      <li>هيتعمل اختصار على سطح المكتب</li>
+    </ol>
+  </div>
+
+  <div class="note">
+    الدخول: اختر «الريسيبشن» ثم اسمك — الرقم السري <b>2222</b><br>
+    غيّره بعد أولستخدام من زر «حسابي».
+  </div>
+</div>
+
+<script>
+  // ===== غيّر الرابط هنا لو تغيّر (نفس القيمة في أعلى الصفحة) =====
+  var APP_URL = "http://192.168.1.48:3000";
+
+  document.getElementById('appLink').href = APP_URL;
+  document.getElementById('openBtn').href = APP_URL;
+  document.getElementById('qrImg').src =
+    "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" + encodeURIComponent(APP_URL);
+</script>
+</body>
+</html>

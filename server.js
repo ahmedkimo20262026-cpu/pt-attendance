@@ -1,0 +1,950 @@
+'use strict';
+/*
+ * PT Attendance - shared database server (zero dependencies, Node 18+)
+ * Serves the web app + a small JSON API used by phones and laptops.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const os = require('os');
+
+const ROOT = __dirname;
+const PUB = path.join(ROOT, 'public');
+const DATA = path.join(ROOT, 'data');
+const BACKUPS = path.join(ROOT, 'backups');
+const BACKUP_KEEP = 1000;          // آخر عدد النسخ الاحتياطية التلقائية
+const BACKUP_MAX_AGE_DAYS = 180;   // واحذف الأقدم من هذا العمر
+const DB_FILE = path.join(DATA, 'db.json');
+const SEED_FILE = path.join(DATA, 'seed.json');
+const PORT = Number(process.env.PORT || 3000);
+
+/* ------------------------------------------------------------------ storage */
+let db = null;
+let saveTimer = null;
+
+/* تخزين خارجي اختياري (Upstash Redis REST) — للاستضافة المجانية ذات القرص المؤقت.
+ * يُفعَّل تلقائيًا لو وُجد UPSTASH_REDIS_REST_URL و UPSTASH_REDIS_REST_TOKEN. */
+const REMOTE_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const REMOTE_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const REMOTE_KEY = process.env.REMOTE_DB_KEY || 'pt-attendance:db';
+const REMOTE_ON = !!(REMOTE_URL && REMOTE_TOKEN);
+
+async function remoteCmd(args) {
+  const r = await fetch(REMOTE_URL, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + REMOTE_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(15000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+  return j.result;
+}
+
+let remoteBusy = false;
+let remoteDirty = false;
+async function remoteSave() {
+  if (!REMOTE_ON) return;
+  if (remoteBusy) { remoteDirty = true; return; }
+  remoteBusy = true;
+  try {
+    do {
+      remoteDirty = false;
+      let ok = false;
+      for (let i = 0; i < 3 && !ok; i++) {
+        try { await remoteCmd(['SET', REMOTE_KEY, JSON.stringify(db)]); ok = true; }
+        catch (e) { console.error('[remote] فشل الحفظ الخارجي (محاولة ' + (i + 1) + '):', e.message); await new Promise((r) => setTimeout(r, 1500)); }
+      }
+    } while (remoteDirty);
+  } finally { remoteBusy = false; }
+}
+
+async function loadDbAsync() {
+  if (!REMOTE_ON) return loadDb();
+  let lastErr = null;
+  for (let i = 0; i < 5; i++) {
+    try {
+      const raw = await remoteCmd(['GET', REMOTE_KEY]);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.clients)) {
+          console.log('[db] تم تحميل البيانات من التخزين الخارجي');
+          return parsed;
+        }
+        throw new Error('بيانات التخزين الخارجي غير صالحة');
+      }
+      // المفتاح غير موجود فعلاً (أول تشغيل): ابدأ من seed.json ثم ارفعه
+      const first = loadDb();
+      await remoteCmd(['SET', REMOTE_KEY, JSON.stringify(first)]);
+      console.log('[db] أول تشغيل: تم رفع البيانات الأولية للتخزين الخارجي');
+      return first;
+    } catch (e) {
+      lastErr = e;
+      console.error('[remote] تعذر القراءة (محاولة ' + (i + 1) + '):', e.message);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  // لا نكمل أبدًا ببيانات فارغة حتى لا نمسح البيانات الحقيقية
+  console.error('[remote] إيقاف التشغيل لحماية البيانات:', lastErr && lastErr.message);
+  process.exit(1);
+}
+
+function emptyDb() {
+  return {
+    version: 1,
+    settings: {
+      appName: 'نظام متابعة الحضور',
+      month: 12,
+      year: 2026,
+      compareFrom: '',
+      compareTo: '',
+      sessionPrice: 0,
+      currency: 'ج.م',
+    },
+    captains: [],
+    receptionists: [],
+    accounts: [
+      { id: 'u1', name: 'المدير', role: 'manager', pin: '1234', refId: '', active: true },
+    ],
+    clients: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function loadDb() {
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const raw = fs.readFileSync(DB_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.clients)) return parsed;
+      console.warn('[db] db.json غير صالح، يتم استخدام النسخة الأولية');
+    }
+  } catch (e) {
+    console.error('[db] تعذر قراءة db.json:', e.message);
+  }
+  try {
+    if (fs.existsSync(SEED_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
+      console.log('[db] تم تحميل البيانات الأولية من الشيت');
+      return parsed;
+    }
+  } catch (e) {
+    console.error('[db] تعذر قراءة seed.json:', e.message);
+  }
+  console.log('[db] تم إنشاء قاعدة بيانات فارغة');
+  return emptyDb();
+}
+
+function saveDb() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      db.updatedAt = new Date().toISOString();
+      db.version = (db.version || 0) + 1;
+      fs.mkdirSync(DATA, { recursive: true });
+      const tmp = DB_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
+      fs.renameSync(tmp, DB_FILE);
+      backupDb();
+      remoteSave();
+      broadcastVersion();
+    } catch (e) {
+      console.error('[db] فشل الحفظ:', e.message);
+    }
+  }, 120);
+}
+
+/* نسخ احتياطي تلقائي: يُنفَّذ مع كل عملية حفظ، مع الاحتفاظ بآخر BACKUP_KEEP نسخة */
+function backupDb() {
+  if (REMOTE_ON) return; // القرص مؤقت على الاستضافة؛ النسخ الاحتياطي من شاشة الإدارة
+  try {
+    fs.mkdirSync(BACKUPS, { recursive: true });
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}${String(d.getMilliseconds()).padStart(3, '0')}`;
+    const dest = path.join(BACKUPS, `db-${stamp}.json`);
+    if (fs.existsSync(dest)) return;
+    fs.copyFileSync(DB_FILE, dest);
+    pruneBackups();
+  } catch (e) {
+    console.error('[db] فشل النسخ الاحتياطي التلقائي:', e.message);
+  }
+}
+
+function pruneBackups() {
+  try {
+    const files = fs.readdirSync(BACKUPS).filter((f) => /^db-\d{8}-\d{8,9}\.json$/.test(f)).sort();
+    const cutoff = Date.now() - BACKUP_MAX_AGE_DAYS * 86400000;
+    const keep = [];
+    const drop = [];
+    for (const f of files) {
+      const m = f.match(/^db-(\d{4})(\d{2})(\d{2})-/);
+      const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : 0;
+      if (t < cutoff) drop.push(f); else keep.push(f);
+    }
+    const excess = keep.length - BACKUP_KEEP;
+    if (excess > 0) drop.push(...keep.slice(0, excess));
+    for (const f of drop) {
+      try { fs.unlinkSync(path.join(BACKUPS, f)); } catch (e) { /* ignore */ }
+    }
+  } catch (e) {
+    console.error('[db] فشل تنظيف النسخ الاحتياطية:', e.message);
+  }
+}
+
+/* ------------------------------------------------------------------- helpers */
+function uid(prefix) {
+  return prefix + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+}
+
+function isIsoDate(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+function cleanStr(v, max) {
+  if (v === null || v === undefined) return '';
+  return String(v).trim().slice(0, max || 200);
+}
+
+function toInt(v, min, max) {
+  const n = Number(v);
+  if (!isFinite(n)) return null;
+  const i = Math.round(n);
+  if (min !== undefined && i < min) return null;
+  if (max !== undefined && i > max) return null;
+  return i;
+}
+
+function toMoney(v) {
+  const n = Number(v);
+  if (!isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+function pushDate(arr, d) {
+  if (!isIsoDate(d)) return false;
+  if (!arr.includes(d)) {
+    arr.push(d);
+    arr.sort();
+    return true;
+  }
+  return false;
+}
+
+function removeDate(arr, d) {
+  const i = arr.indexOf(d);
+  if (i >= 0) {
+    arr.splice(i, 1);
+    return true;
+  }
+  return false;
+}
+
+/* --------------------------------------------------------------------- auth */
+/* توكنات موقّعة (HMAC) بدل الذاكرة: تبقى صالحة حتى لو السيرفر نام وصحي من جديد */
+const loginFails = new Map(); // key -> { count, until }
+const TOKEN_TTL = 12 * 3600 * 1000;
+
+function tokenSecret() {
+  if (process.env.TOKEN_SECRET) return process.env.TOKEN_SECRET;
+  if (!db.secret) { db.secret = crypto.randomBytes(32).toString('hex'); saveDb(); }
+  return db.secret;
+}
+
+function sign(payload) {
+  return crypto.createHmac('sha256', tokenSecret()).update(payload).digest('base64url');
+}
+
+function issueToken(acc) {
+  const payload = acc.id + '.' + (Date.now() + TOKEN_TTL);
+  return Buffer.from(payload).toString('base64url') + '.' + sign(payload);
+}
+
+function verifyToken(token) {
+  if (typeof token !== 'string') return null;
+  const i = token.indexOf('.');
+  if (i < 0) return null;
+  let payload;
+  try { payload = Buffer.from(token.slice(0, i), 'base64url').toString('utf8'); } catch (e) { return null; }
+  const a = Buffer.from(token.slice(i + 1));
+  const b = Buffer.from(sign(payload));
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  const j = payload.lastIndexOf('.');
+  const accId = payload.slice(0, j);
+  const exp = Number(payload.slice(j + 1));
+  if (!isFinite(exp) || exp < Date.now()) return null;
+  const acc = db.accounts.find((x) => x.id === accId && x.active !== false);
+  return acc ? { token, acc } : null;
+}
+
+function auth(req) {
+  const h = req.headers['authorization'] || '';
+  const m = /^Bearer\s+(.+)$/i.exec(h);
+  return m ? verifyToken(m[1]) : null;
+}
+
+function authQuery(url) {
+  return verifyToken(url.searchParams.get('token'));
+}
+
+/* ------------------------------------- SSE: إشعار فوري بكل تغيير لكل الأجهزة */
+const sseClients = new Set();
+
+function broadcastVersion() {
+  if (!sseClients.size) return;
+  const msg = 'data: ' + JSON.stringify({ version: db.version || 1, updatedAt: db.updatedAt || '' }) + '\n\n';
+  for (const res of sseClients) {
+    try { res.write(msg); } catch (e) { sseClients.delete(res); }
+  }
+}
+
+function handleEvents(req, res, url) {
+  const a = auth(req) || authQuery(url);
+  if (!a) { sendJson(res, 401, { error: 'انتهت الجلسة' }); return; }
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write('retry: 3000\n');
+  res.write('data: ' + JSON.stringify({ version: db.version || 1, updatedAt: db.updatedAt || '' }) + '\n\n');
+  sseClients.add(res);
+  const ping = setInterval(() => {
+    try { res.write(': ping\n\n'); } catch (e) { /* ignore */ }
+  }, 25000);
+  req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
+}
+
+/* -------------------------------------------------------------- state views */
+function visibleClients(acc) {
+  if (acc.role === 'coach') {
+    return db.clients.filter((c) => c.captainId === acc.refId);
+  }
+  return db.clients;
+}
+
+function clientView(c, acc) {
+  const out = {
+    id: c.id,
+    name: c.name,
+    code: c.code || '',
+    captainId: c.captainId || '',
+    subStart: c.subStart || '',
+    subEnd: c.subEnd || '',
+    sessions: c.sessions || 0,
+    attLegacy: c.attLegacy || 0,
+    notes: c.notes || '',
+    active: c.active !== false,
+    createdAt: c.createdAt || '',
+  };
+  if (acc.role === 'manager') {
+    // المبالغ للمدير فقط — لا تُرسل لبقية الأدوار إطلاقًا
+    out.total = c.total || 0;
+    out.paid = c.paid || 0;
+    out.attCoach = c.attCoach || [];
+    out.attRec = c.attRec || [];
+  } else if (acc.role === 'coach') {
+    out.attCoach = c.attCoach || [];
+  } else {
+    out.attRec = c.attRec || [];
+  }
+  return out;
+}
+
+function stateFor(acc) {
+  const state = {
+    me: { id: acc.id, name: acc.name, role: acc.role, refId: acc.refId || '' },
+    version: db.version || 1,
+    updatedAt: db.updatedAt || '',
+    settings: db.settings,
+    captains: db.captains.map((c) => ({ id: c.id, name: c.name, active: c.active !== false })),
+    receptionists: db.receptionists.map((r) => ({ id: r.id, name: r.name, active: r.active !== false })),
+    clients: visibleClients(acc).map((c) => clientView(c, acc)),
+  };
+  if (acc.role === 'manager') {
+    state.accounts = db.accounts.map((a) => ({
+      id: a.id, name: a.name, role: a.role, pin: a.pin, refId: a.refId || '', active: a.active !== false,
+    }));
+  }
+  return state;
+}
+
+/* ---------------------------------------------------------------- operations */
+function requireManager(acc) {
+  if (acc.role !== 'manager') throw new HttpError(403, 'هذه العملية للمدير فقط');
+}
+
+function findClient(id) {
+  const c = db.clients.find((x) => x.id === id);
+  if (!c) throw new HttpError(404, 'العميل غير موجود');
+  return c;
+}
+
+function canTouchClient(acc, c) {
+  if (acc.role === 'manager') return;
+  if (acc.role === 'reception') return;
+  if (acc.role === 'coach' && c.captainId === acc.refId) return;
+  throw new HttpError(403, 'غير مصرح لك بتعديل هذا العميل');
+}
+
+function sideField(role, side) {
+  if (role === 'manager') {
+    if (side === 'coach') return 'attCoach';
+    if (side === 'reception') return 'attRec';
+    throw new HttpError(400, 'جهة غير صالحة');
+  }
+  if (role === 'coach') {
+    if (side !== 'coach') throw new HttpError(403, 'لك تسجيل جانب الكابتن فقط');
+    return 'attCoach';
+  }
+  if (role === 'reception') {
+    if (side !== 'reception') throw new HttpError(403, 'لك تسجيل جانب الريسيبشن فقط');
+    return 'attRec';
+  }
+  throw new HttpError(403, 'غير مصرح');
+}
+
+function normalizeClientInput(data, existing, acc) {
+  const c = existing || {};
+  const isMgr = !!acc && acc.role === 'manager';
+  const out = {
+    name: cleanStr(data.name, 120),
+    code: cleanStr(data.code, 40),
+    captainId: cleanStr(data.captainId, 40),
+    subStart: isIsoDate(data.subStart) ? data.subStart : '',
+    subEnd: isIsoDate(data.subEnd) ? data.subEnd : '',
+    sessions: toInt(data.sessions, 0, 5000) || 0,
+    // المبالغ: للمدير فقط — غيرها تُتجاهل وتُحفظ القيم القديمة
+    total: isMgr ? toMoney(data.total) : (c.total || 0),
+    paid: isMgr ? toMoney(data.paid) : (c.paid || 0),
+    notes: cleanStr(data.notes, 500),
+    active: data.active === undefined ? (c.active !== false) : !!data.active,
+  };
+  if (!out.name) throw new HttpError(400, 'اسم العميل مطلوب');
+  if (out.captainId && !db.captains.some((x) => x.id === out.captainId)) {
+    throw new HttpError(400, 'الكابتن غير موجود');
+  }
+  if (out.subStart && out.subEnd && out.subEnd < out.subStart) {
+    throw new HttpError(400, 'تاريخ الانتهاء قبل تاريخ الاشتراك');
+  }
+  return out;
+}
+
+const ops = {
+  /* ---------------------------------------------------------- clients */
+  'client.save'(acc, data) {
+    const id = data && data.id;
+    if (id) {
+      const c = findClient(id);
+      canTouchClient(acc, c);
+      if (acc.role !== 'manager' && acc.role !== 'reception') {
+        throw new HttpError(403, 'يمكنك إضافة عملاء فقط، لا التعديل على بيانات موجودة');
+      }
+      const fields = normalizeClientInput(data, c, acc);
+      Object.assign(c, fields);
+      saveDb();
+      return { id: c.id };
+    }
+    // create
+    if (acc.role === 'coach') {
+      data = Object.assign({}, data, { captainId: acc.refId });
+    }
+    if (acc.role !== 'manager' && acc.role !== 'reception' && acc.role !== 'coach') {
+      throw new HttpError(403, 'غير مصرح');
+    }
+    const fields = normalizeClientInput(data, null, acc);
+    const c = Object.assign({
+      id: uid('c'),
+      attLegacy: 0,
+      attCoach: [],
+      attRec: [],
+      createdAt: new Date().toISOString().slice(0, 10),
+      source: '',
+    }, fields);
+    db.clients.push(c);
+    saveDb();
+    return { id: c.id };
+  },
+
+  'client.delete'(acc, data) {
+    requireManager(acc);
+    const i = db.clients.findIndex((x) => x.id === data.id);
+    if (i < 0) throw new HttpError(404, 'العميل غير موجود');
+    const [removed] = db.clients.splice(i, 1);
+    saveDb();
+    return { id: removed.id };
+  },
+
+  /* ------------------------------------------------------- attendance */
+  'attendance.set'(acc, data) {
+    const c = findClient(data.clientId);
+    canTouchClient(acc, c);
+    const field = sideField(acc.role, data.side);
+    if (!isIsoDate(data.date)) throw new HttpError(400, 'تاريخ غير صالح');
+    if (data.present) pushDate(c[field], data.date);
+    else removeDate(c[field], data.date);
+    saveDb();
+    return { id: c.id, dates: c[field] };
+  },
+
+  'attendance.bulk'(acc, data) {
+    const field = sideField(acc.role, data.side);
+    if (!isIsoDate(data.date)) throw new HttpError(400, 'تاريخ غير صالح');
+    const pool = visibleClients(acc);
+    const ids = Array.isArray(data.clientIds) && data.clientIds.length ? data.clientIds : null;
+    let changed = 0;
+    for (const c of pool) {
+      if (ids && !ids.includes(c.id)) continue;
+      if (data.present) { if (pushDate(c[field], data.date)) changed++; }
+      else if (removeDate(c[field], data.date)) changed++;
+    }
+    saveDb();
+    return { changed };
+  },
+
+  /* ---------------------------------------------------- captain / rec */
+  'captain.save'(acc, data) {
+    requireManager(acc);
+    const name = cleanStr(data.name, 80);
+    if (!name) throw new HttpError(400, 'اسم الكابتن مطلوب');
+    if (data.id) {
+      const c = db.captains.find((x) => x.id === data.id);
+      if (!c) throw new HttpError(404, 'الكابتن غير موجود');
+      c.name = name;
+      c.active = data.active === undefined ? c.active !== false : !!data.active;
+      const linked = db.accounts.find((a) => a.refId === c.id && a.role === 'coach');
+      if (linked) linked.name = name;
+    } else {
+      db.captains.push({ id: uid('cap'), name, active: true });
+      const nid = db.captains[db.captains.length - 1].id;
+      db.accounts.push({ id: uid('u'), name, role: 'coach', pin: '1111', refId: nid, active: true });
+    }
+    saveDb();
+    return { ok: true };
+  },
+
+  'captain.delete'(acc, data) {
+    requireManager(acc);
+    const used = db.clients.some((c) => c.captainId === data.id);
+    if (used) throw new HttpError(400, 'لا يمكن حذف كابتن لديه عملاء — انقل العملاء أولاً');
+    const acc2 = db.accounts.find((a) => a.refId === data.id && a.role === 'coach');
+    db.captains = db.captains.filter((c) => c.id !== data.id);
+    if (acc2) db.accounts = db.accounts.filter((a) => a.id !== acc2.id);
+    saveDb();
+    return { ok: true };
+  },
+
+  'receptionist.save'(acc, data) {
+    requireManager(acc);
+    const name = cleanStr(data.name, 80);
+    if (!name) throw new HttpError(400, 'اسم موظف الريسيبشن مطلوب');
+    if (data.id) {
+      const r = db.receptionists.find((x) => x.id === data.id);
+      if (!r) throw new HttpError(404, 'غير موجود');
+      r.name = name;
+      r.active = data.active === undefined ? r.active !== false : !!data.active;
+      const linked = db.accounts.find((a) => a.refId === r.id && a.role === 'reception');
+      if (linked) linked.name = name;
+    } else {
+      db.receptionists.push({ id: uid('rec'), name, active: true });
+      const nid = db.receptionists[db.receptionists.length - 1].id;
+      db.accounts.push({ id: uid('u'), name, role: 'reception', pin: '2222', refId: nid, active: true });
+    }
+    saveDb();
+    return { ok: true };
+  },
+
+  'receptionist.delete'(acc, data) {
+    requireManager(acc);
+    const a = db.accounts.find((x) => x.refId === data.id && x.role === 'reception');
+    db.receptionists = db.receptionists.filter((r) => r.id !== data.id);
+    if (a) db.accounts = db.accounts.filter((x) => x.id !== a.id);
+    saveDb();
+    return { ok: true };
+  },
+
+  /* --------------------------------------------------------- accounts */
+  'account.save'(acc, data) {
+    requireManager(acc);
+    const name = cleanStr(data.name, 80);
+    const role = ['manager', 'coach', 'reception'].includes(data.role) ? data.role : '';
+    const pin = cleanStr(data.pin, 12);
+    if (!name || !role) throw new HttpError(400, 'الاسم والصلاحية مطلوبان');
+    if (pin && !/^\d{4,10}$/.test(pin)) throw new HttpError(400, 'الرقم السري أرقام فقط (4-10 خانات)');
+    if (data.id) {
+      const a = db.accounts.find((x) => x.id === data.id);
+      if (!a) throw new HttpError(404, 'الحساب غير موجود');
+      a.name = name; a.role = role;
+      a.refId = cleanStr(data.refId, 40);
+      if (pin) a.pin = pin;
+      a.active = data.active === undefined ? a.active !== false : !!data.active;
+    } else {
+      if (!pin) throw new HttpError(400, 'الرقم السري مطلوب للحساب الجديد');
+      db.accounts.push({ id: uid('u'), name, role, pin, refId: cleanStr(data.refId, 40), active: true });
+    }
+    saveDb();
+    return { ok: true };
+  },
+
+  'account.delete'(acc, data) {
+    requireManager(acc);
+    if (data.id === acc.id) throw new HttpError(400, 'لا يمكنك حذف حسابك الحالي');
+    const target = db.accounts.find((a) => a.id === data.id);
+    if (!target) throw new HttpError(404, 'الحساب غير موجود');
+    if (target.role === 'manager' && db.accounts.filter((a) => a.role === 'manager').length <= 1) {
+      throw new HttpError(400, 'يجب أن يبقى مدير واحد على الأقل');
+    }
+    db.accounts = db.accounts.filter((a) => a.id !== data.id);
+    saveDb();
+    return { ok: true };
+  },
+
+  'account.changePin'(acc, data) {
+    const oldPin = cleanStr(data.oldPin, 12);
+    const newPin = cleanStr(data.newPin, 12);
+    if (acc.pin !== oldPin) throw new HttpError(400, 'الرقم السري الحالي غير صحيح');
+    if (!/^\d{4,10}$/.test(newPin)) throw new HttpError(400, 'الرقم السري الجديد أرقام فقط (4-10 خانات)');
+    acc.pin = newPin;
+    saveDb();
+    return { ok: true };
+  },
+
+  /* --------------------------------------------------------- settings */
+  'settings.save'(acc, data) {
+    requireManager(acc);
+    const s = db.settings;
+    if (data.appName !== undefined) s.appName = cleanStr(data.appName, 80) || s.appName;
+    if (data.currency !== undefined) s.currency = cleanStr(data.currency, 12) || s.currency;
+    if (data.compareFrom !== undefined) s.compareFrom = isIsoDate(data.compareFrom) ? data.compareFrom : '';
+    if (data.compareTo !== undefined) s.compareTo = isIsoDate(data.compareTo) ? data.compareTo : '';
+    if (data.sessionPrice !== undefined) s.sessionPrice = toMoney(data.sessionPrice);
+    if (data.month !== undefined) s.month = toInt(data.month, 1, 12) || s.month;
+    if (data.year !== undefined) s.year = toInt(data.year, 2020, 2100) || s.year;
+    saveDb();
+    return { ok: true };
+  },
+
+  /* ---------------------------------------------------------- backup */
+  'db.restore'(acc, data) {
+    requireManager(acc);
+    const d = data.db;
+    if (!d || !Array.isArray(d.clients) || !Array.isArray(d.accounts)) {
+      throw new HttpError(400, 'ملف النسخة الاحتياطية غير صالح');
+    }
+    db = Object.assign(emptyDb(), d);
+    db.version = (db.version || 0) + 1;
+    db.updatedAt = new Date().toISOString();
+    saveDb();
+    return { ok: true, clients: db.clients.length };
+  },
+};
+
+/* -------------------------------------------------------------- http utils */
+function HttpError(status, message) {
+  this.status = status;
+  this.message = message;
+}
+HttpError.prototype = Object.create(Error.prototype);
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function parseJsonBody(text) {
+  try {
+    return JSON.parse(text || '{}');
+  } catch (e) {
+    throw new HttpError(400, 'محتوى الطلب غير صالح');
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 12 * 1024 * 1024) {
+        reject(new HttpError(413, 'الحجم كبير جداً'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function serveStatic(req, res, urlPath) {
+  let rel = decodeURIComponent(urlPath);
+  if (rel === '/' || rel === '') rel = '/index.html';
+  const full = path.normalize(path.join(PUB, rel));
+  if (!full.startsWith(PUB)) {
+    res.writeHead(403); res.end('Forbidden'); return;
+  }
+  fs.readFile(full, (err, buf) => {
+    if (err) {
+      // SPA fallback
+      fs.readFile(path.join(PUB, 'index.html'), (e2, b2) => {
+        if (e2) { res.writeHead(404); res.end('Not found'); return; }
+        res.writeHead(200, { 'Content-Type': MIME['.html'] });
+        res.end(b2);
+      });
+      return;
+    }
+    const ext = path.extname(full).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    });
+    res.end(buf);
+  });
+}
+
+/* ------------------------------------------------------------------- export */
+function csvCell(v) {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function toCsv(rows) {
+  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+}
+
+function captainName(id) {
+  const c = db.captains.find((x) => x.id === id);
+  return c ? c.name : '';
+}
+
+function handleExport(req, res, url) {
+  const a = auth(req);
+  if (!a || a.acc.role !== 'manager') { sendJson(res, 403, { error: 'للمدير فقط' }); return; }
+  const what = url.searchParams.get('what') || 'clients';
+  const from = url.searchParams.get('from') || '';
+  const to = url.searchParams.get('to') || '';
+  let rows;
+
+  if (what === 'compare') {
+    rows = [['العميل', 'الكابتن', 'عدد الكاتب (كابتن)', 'عدد الكاتب (ريسيبشن)', 'أيام ناقصة عند الريسيبشن', 'أيام ناقصة عند الكابتن', 'الحالة', 'المدفوع', 'المتبقي']];
+    for (const c of db.clients) {
+      const a = filterDates(c.attCoach || [], from, to);
+      const b = filterDates(c.attRec || [], from, to);
+      const missRec = a.filter((d) => !b.includes(d));
+      const missCoach = b.filter((d) => !a.includes(d));
+      const status = missRec.length && missCoach.length ? 'اختلاف'
+        : missRec.length ? 'ريسيبشن مقصّر'
+        : missCoach.length ? 'كابتن مقصّر' : 'متطابق';
+      rows.push([c.name, captainName(c.captainId), a.length, b.length, missRec.join(' '), missCoach.join(' '), status,
+        c.total || 0, Math.max(0, (c.total || 0) - (c.paid || 0))]);
+    }
+  } else if (what === 'attendance') {
+    rows = [['التاريخ', 'العميل', 'الكابتن', 'الجهة', 'مصدر']];
+    for (const c of db.clients) {
+      for (const d of filterDates(c.attCoach || [], from, to)) rows.push([d, c.name, captainName(c.captainId), 'كابتن', c.source || '']);
+      for (const d of filterDates(c.attRec || [], from, to)) rows.push([d, c.name, captainName(c.captainId), 'ريسيبشن', c.source || '']);
+    }
+  } else {
+    rows = [['م', 'الاسم', 'الكود', 'الكابتن', 'تاريخ الاشتراك', 'تاريخ الانتهاء', 'عدد الجلسات', 'حضور (كابتن)', 'حضور (ريسيبشن)',
+      'المتبقي (جلسات)', 'الإجمالي', 'المدفوع', 'المتبقي (مبلغ)', 'الحالة', 'ملاحظات']];
+    db.clients.forEach((c, i) => {
+      const coach = (c.attCoach || []).length;
+      const rec = (c.attRec || []).length;
+      rows.push([i + 1, c.name, c.code || '', captainName(c.captainId), c.subStart || '', c.subEnd || '', c.sessions || 0,
+        coach, rec, Math.max(0, (c.sessions || 0) - Math.max(coach, rec)),
+        c.total || 0, c.paid || 0, Math.max(0, (c.total || 0) - (c.paid || 0)),
+        c.active === false ? 'ملغي' : 'ساري', c.notes || '']);
+    });
+  }
+  const name = what + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="' + name + '"',
+    'Cache-Control': 'no-store',
+  });
+  res.end(toCsv(rows));
+}
+
+function filterDates(arr, from, to) {
+  return arr.filter((d) => (!from || d >= from) && (!to || d <= to));
+}
+
+/* ------------------------------------------------------------------ routing */
+async function handleApi(req, res, url) {
+  const seg = url.pathname.split('/').filter(Boolean); // api, action...
+
+  if (req.method === 'GET' && seg[1] === 'state') {
+    const a = auth(req);
+    if (!a) return sendJson(res, 401, { error: 'انتهت الجلسة' });
+    return sendJson(res, 200, stateFor(a.acc));
+  }
+
+  if (req.method === 'GET' && seg[1] === 'events') return handleEvents(req, res, url);
+
+  if (req.method === 'GET' && seg[1] === 'users') {
+    // public: names only (no pins) used to build the login dropdown
+    return sendJson(res, 200, db.accounts
+      .filter((a) => a.active !== false)
+      .map((a) => ({ name: a.name, role: a.role })));
+  }
+
+  if (req.method === 'GET' && seg[1] === 'backup') {
+    const a = auth(req);
+    if (!a || a.acc.role !== 'manager') return sendJson(res, 403, { error: 'للمدير فقط' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="attendance-backup-' + new Date().toISOString().slice(0, 10) + '.json"',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify(db, null, 2));
+    return;
+  }
+
+  if (req.method === 'GET' && seg[1] === 'export') return handleExport(req, res, url);
+
+  if (req.method === 'POST' && seg[1] === 'login') {
+    const body = parseJsonBody(await readBody(req));
+    const name = cleanStr(body.name, 80);
+    const pin = cleanStr(body.pin, 12);
+    // حد المحاولات حسب الاسم وحسب عنوان الـ IP (خلف البروكسي نقرأ X-Forwarded-For)
+    const ip = cleanStr((req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0], 60);
+    const keys = ['n:' + name, 'i:' + ip];
+    for (const k of keys) {
+      const f = loginFails.get(k);
+      if (f && f.until > Date.now()) {
+        return sendJson(res, 429, { error: 'محاولات كثيرة، حاول بعد قليل' });
+      }
+    }
+    const acc = db.accounts.find((a) => a.name === name && a.active !== false);
+    if (!acc || acc.pin !== pin) {
+      for (const k of keys) {
+        const cur = loginFails.get(k) || { count: 0, until: 0 };
+        cur.count++;
+        if (cur.count >= (k[0] === 'i' ? 20 : 5)) { cur.count = 0; cur.until = Date.now() + 5 * 60 * 1000; }
+        loginFails.set(k, cur);
+      }
+      return sendJson(res, 401, { error: 'اسم المستخدم أو الرقم السري غير صحيح' });
+    }
+    loginFails.delete('n:' + name);
+    const token = issueToken(acc);
+    return sendJson(res, 200, { token, me: { id: acc.id, name: acc.name, role: acc.role, refId: acc.refId || '' } });
+  }
+
+  if (req.method === 'POST' && seg[1] === 'logout') {
+    const a = auth(req);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && seg[1] === 'op') {
+    const a = auth(req);
+    if (!a) return sendJson(res, 401, { error: 'انتهت الجلسة' });
+    const body = parseJsonBody(await readBody(req));
+    const fn = ops[body.op];
+    if (!fn) return sendJson(res, 400, { error: 'عملية غير معروفة' });
+    try {
+      const result = fn(a.acc, body.data || {});
+      return sendJson(res, 200, Object.assign({ ok: true, version: db.version }, result));
+    } catch (e) {
+      if (e instanceof HttpError || (e && e.status)) {
+        return sendJson(res, e.status || 400, { error: e.message || 'خطأ' });
+      }
+      console.error('[op]', body.op, e);
+      return sendJson(res, 500, { error: 'خطأ داخلي في الخادم' });
+    }
+  }
+
+  return sendJson(res, 404, { error: 'غير موجود' });
+}
+
+const server = http.createServer(async (req, res) => {
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch (e) {
+    res.writeHead(400); res.end(); return;
+  }
+  try {
+    if (url.pathname.startsWith('/api/')) {
+      await handleApi(req, res, url);
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405); res.end(); return;
+    }
+    serveStatic(req, res, url.pathname);
+  } catch (e) {
+    if (e && e.status) sendJson(res, e.status, { error: e.message });
+    else {
+      console.error(e);
+      sendJson(res, 500, { error: 'خطأ داخلي' });
+    }
+  }
+});
+
+/* ------------------------------------------------------------------ startup */
+function lanAddresses() {
+  const out = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) out.push(net.address);
+    }
+  }
+  return out;
+}
+
+(async () => {
+db = await loadDbAsync();
+server.listen(PORT, '0.0.0.0', () => {
+  console.log('');
+  console.log('  ================================================');
+  console.log('  ' + (db.settings.appName || 'PT Attendance'));
+  console.log('  ================================================');
+  console.log('  على هذا الجهاز : http://localhost:' + PORT);
+  for (const ip of lanAddresses()) {
+    console.log('  على نفس الواي فاي : http://' + ip + ':' + PORT);
+  }
+  console.log('');
+  console.log('  اترك هذه النافذة مفتوحة لكي يبقى التطبيق يعمل.');
+  console.log('  للإيقاف اضغط Ctrl+C ثم أعد التشغيل بـ start.bat');
+  console.log('');
+});
+})();
+
+async function shutdown() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; try { saveDbSync(); } catch (e) {} }
+  if (REMOTE_ON) { try { await remoteCmd(['SET', REMOTE_KEY, JSON.stringify(db)]); } catch (e) { console.error('[remote]', e.message); } }
+  console.log('\nتم إيقاف الخادم.');
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+function saveDbSync() {
+  db.updatedAt = new Date().toISOString();
+  db.version = (db.version || 0) + 1;
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  backupDb();
+  remoteSave();
+  broadcastVersion();
+}

@@ -1,0 +1,1488 @@
+'use strict';
+/* ==========================================================================
+   نظام متابعة الحضور — واجهة المستخدم
+   ========================================================================== */
+
+const root = document.getElementById('root');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+/* ---------------------------------------------------------------- helpers */
+function toast(msg, kind) {
+  toastEl.textContent = msg;
+  toastEl.className = 'show' + (kind ? ' ' + kind : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.className = ''; }, 2600);
+}
+
+function esc(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+function pad(n) { return n < 10 ? '0' + n : '' + n; }
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+function nowHM() { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function ymOf(iso) { return iso ? iso.slice(0, 7) : ''; }
+
+function parseISO(iso) {
+  const p = String(iso).split('-');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const d = parseISO(iso);
+  if (isNaN(d)) return esc(iso);
+  return AR_DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + AR_MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+}
+function fmtShort(iso) {
+  if (!iso) return '—';
+  const d = parseISO(iso);
+  if (isNaN(d)) return esc(iso);
+  return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function fmtDayMonth(iso) {
+  const d = parseISO(iso);
+  if (isNaN(d)) return esc(iso);
+  return d.getDate() + ' ' + AR_MONTHS[d.getMonth()];
+}
+function monthTitle(ym) {
+  const p = ym.split('-');
+  return AR_MONTHS[Number(p[1]) - 1] + ' ' + p[0];
+}
+function shiftMonth(ym, delta) {
+  const p = ym.split('-').map(Number);
+  const d = new Date(p[0], p[1] - 1 + delta, 1);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1);
+}
+function cur() { return (S.state && S.state.settings && S.state.settings.currency) || 'ج.م'; }
+function money(n) {
+  const v = Number(n) || 0;
+  return v.toLocaleString('en-US') + ' ' + cur();
+}
+function roleLabel(r) {
+  return r === 'manager' ? 'مدير' : r === 'coach' ? 'كابتن' : r === 'reception' ? 'ريسيبشن' : r;
+}
+
+/* ------------------------------------------------------------------ state */
+const S = {
+  token: localStorage.getItem('pt_token') || '',
+  me: null,
+  state: null,
+  users: [],
+  view: 'home',
+  params: {},
+  side: 'coach',
+  date: todayStr(),
+  q: '',
+  capFilter: 'all',
+  statusFilter: 'all',
+  calMonth: ymOf(todayStr()),
+  mtab: 'captains',
+  cmpFrom: '',
+  cmpTo: '',
+  cmpCap: 'all',
+  cmpStatus: 'all',
+  loginRole: 'coach',
+  loginName: '',
+  lastSync: '',
+};
+
+/* -------------------------------------------------------------------- api */
+async function api(op, data) {
+  const r = await fetch('/api/op', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.token },
+    body: JSON.stringify({ op, data: data || {} }),
+  });
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* ignore */ }
+  if (r.status === 401) { doLogout(true); throw new Error(j.error || 'انتهت الجلسة'); }
+  if (!r.ok || j.error) throw new Error(j.error || 'حدث خطأ');
+  return j;
+}
+
+async function loadState() {
+  const r = await fetch('/api/state', { headers: { Authorization: 'Bearer ' + S.token } });
+  if (!r.ok) throw new Error('bad session');
+  S.state = await r.json();
+  S.me = S.state.me;
+  S.lastSync = nowHM();
+}
+
+async function refresh(silent) {
+  try {
+    const prev = S.state ? S.state.version : 0;
+    await loadState();
+    if (!silent || S.state.version !== prev) render();
+  } catch (e) {
+    if (!silent) toast(e.message, 'err');
+  }
+}
+
+/* ------------------------------------- مزامنة فورية: SSE + فحص احتياطي */
+let sse = null;
+
+function connectSSE() {
+  if (sse || !S.token) return;
+  try {
+    sse = new EventSource('/api/events?token=' + encodeURIComponent(S.token));
+    sse.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (S.state && msg.version && msg.version !== S.state.version) syncFromServer();
+      } catch (e) { /* ignore */ }
+    };
+    sse.onerror = () => { /* يعيد الاتصال تلقائيًا — والفحص الدوري بديل احتياطي */ };
+  } catch (e) { sse = null; }
+}
+
+function disconnectSSE() {
+  if (sse) { try { sse.close(); } catch (e) { /* ignore */ } sse = null; }
+}
+
+async function syncFromServer() {
+  if (!S.token || !S.state) return;
+  if (document.querySelector('.modal-back')) return;
+  try {
+    const r = await fetch('/api/state', { headers: { Authorization: 'Bearer ' + S.token } });
+    if (!r.ok) return;
+    const fresh = await r.json();
+    if (fresh.version !== S.state.version) {
+      S.state = fresh;
+      S.me = fresh.me;
+      S.lastSync = nowHM();
+      if (!typingInField() && !document.querySelector('.modal-back')) render();
+    } else {
+      S.lastSync = nowHM();
+      const el = document.getElementById('syncTxt');
+      if (el) el.textContent = S.lastSync;
+    }
+  } catch (e) { /* offline */ }
+}
+
+async function loadUsers() {
+  const r = await fetch('/api/users');
+  S.users = await r.json();
+}
+
+async function download(url, filename) {
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + S.token } });
+  if (!r.ok) { toast('فشل التحميل', 'err'); return; }
+  const blob = await r.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+}
+
+/* ------------------------------------------------------------------ login */
+function renderLogin() {
+  const roles = [
+    { id: 'manager', label: 'المديرون' },
+    { id: 'coach', label: 'الكباتن' },
+    { id: 'reception', label: 'الريسيبشن' },
+  ].filter((r) => S.users.some((u) => u.role === r.id));
+
+  if (!S.users.some((u) => u.role === S.loginRole)) {
+    S.loginRole = roles.length ? roles[0].id : 'manager';
+  }
+  const names = S.users.filter((u) => u.role === S.loginRole);
+  if (!names.some((n) => n.name === S.loginName)) S.loginName = names.length ? names[0].name : '';
+
+  root.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-card">
+        <div class="brand-mark">✓</div>
+        <h1>نظام متابعة الحضور</h1>
+        <div class="sub">سجّل الدخول للمتابعة بين الكباتن والريسيبشن</div>
+
+        <div class="role-tabs">
+          ${roles.map((r) => `<button data-act="login-role" data-role="${r.id}" class="${r.id === S.loginRole ? 'active' : ''}">${r.label}</button>`).join('')}
+        </div>
+
+        <form id="loginForm">
+          <div class="field">
+            <label>الاسم</label>
+            <select name="name">
+              ${names.map((n) => `<option value="${esc(n.name)}" ${n.name === S.loginName ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>الرقم السري</label>
+            <input name="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••" required>
+          </div>
+          <button class="btn" type="submit" id="loginBtn">دخول</button>
+        </form>
+        <div class="note" style="margin-top:14px;text-align:center">
+          البيانات محفوظة على خادم المنشأة ومتزامنة بين جميع الأجهزة
+        </div>
+      </div>
+    </div>`;
+
+  const form = document.getElementById('loginForm');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('loginBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>';
+    try {
+      const r = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: form.elements['name'].value, pin: form.elements['pin'].value }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'خطأ في الدخول');
+      S.token = j.token;
+      localStorage.setItem('pt_token', j.token);
+      await loadState();
+      S.view = 'home';
+      render();
+      connectSSE();
+      toast('أهلاً ' + j.me.name, 'ok');
+    } catch (err) {
+      toast(err.message, 'err');
+      btn.disabled = false;
+      btn.textContent = 'دخول';
+      form.elements['pin'].value = '';
+      form.elements['pin'].focus();
+    }
+  });
+}
+
+async function doLogout(silent) {
+  if (!silent && S.token) {
+    try {
+      await fetch('/api/logout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + S.token },
+      });
+    } catch (e) { /* ignore */ }
+  }
+  S.token = '';
+  S.state = null;
+  S.me = null;
+  disconnectSSE();
+  localStorage.removeItem('pt_token');
+  render();
+}
+
+/* ------------------------------------------------------- derived helpers */
+function captains() { return (S.state && S.state.captains) || []; }
+function captainName(id) {
+  const c = captains().find((x) => x.id === id);
+  return c ? c.name : '—';
+}
+function clients() { return (S.state && S.state.clients) || []; }
+
+function mySide() {
+  if (S.me.role === 'coach') return 'coach';
+  if (S.me.role === 'reception') return 'reception';
+  return S.side; // manager chooses
+}
+function sideField() { return mySide() === 'coach' ? 'attCoach' : 'attRec'; }
+
+function datesOf(c) {
+  if (S.me.role === 'manager') return c[sideField()] || [];
+  if (S.me.role === 'coach') return c.attCoach || [];
+  return c.attRec || [];
+}
+function coachCount(c) { return (c.attCoach || []).length; }
+function recCount(c) { return (c.attRec || []).length; }
+function attendedOf(c) {
+  if (S.me.role === 'coach') return coachCount(c);
+  if (S.me.role === 'reception') return recCount(c);
+  return Math.max(coachCount(c), recCount(c));
+}
+function remainingSessions(c) { return Math.max(0, (c.sessions || 0) - attendedOf(c)); }
+function dueOf(c) { return Math.max(0, (Number(c.total) || 0) - (Number(c.paid) || 0)); }
+function isExpired(c) { return !!c.subEnd && c.subEnd < todayStr(); }
+function hasMarked(c, date) { return datesOf(c).includes(date); }
+
+function filteredClients() {
+  const q = S.q.trim().toLowerCase();
+  return clients().filter((c) => {
+    if (c.active === false) return false;
+    if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
+    if (q) {
+      const hay = (c.name + ' ' + (c.code || '')).toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    if (S.statusFilter === 'in' && isExpired(c)) return false;
+    if (S.statusFilter === 'out' && !isExpired(c)) return false;
+    if (S.statusFilter === 'here' && !hasMarked(c, S.date)) return false;
+    if (S.statusFilter === 'miss' && hasMarked(c, S.date)) return false;
+    if (S.statusFilter === 'due' && dueOf(c) <= 0) return false;
+    return true;
+  });
+}
+
+/* ------------------------------------------------------------- navigation */
+const VIEWS = {
+  home: { label: 'الحضور', ico: '✓' },
+  clients: { label: 'العملاء', ico: '👥' },
+  compare: { label: 'المقارنة', ico: '⚖', mgr: true },
+  manage: { label: 'الإدارة', ico: '⚙', mgr: true },
+  me: { label: 'حسابي', ico: '👤' },
+};
+
+function go(view, params) {
+  S.view = view;
+  S.params = params || {};
+  if (view === 'clients') S.q = '';
+  render();
+  window.scrollTo(0, 0);
+}
+
+/* ------------------------------------------------------------------ shell */
+function render() {
+  if (!S.state) return renderLogin();
+
+  // keep focus/caret across re-renders
+  const ae = document.activeElement;
+  const focusId = ae && ae.id ? ae.id : null;
+  const selStart = ae && typeof ae.selectionStart === 'number' ? ae.selectionStart : null;
+
+  const nav = Object.keys(VIEWS)
+    .filter((k) => !VIEWS[k].mgr || S.me.role === 'manager')
+    .map((k) => {
+      const active = S.view === k || (k === 'clients' && S.view === 'client');
+      return `
+      <button data-act="nav" data-view="${k}" class="${active ? 'active' : ''}">
+        <span class="ico">${VIEWS[k].ico}</span><span>${VIEWS[k].label}</span>
+      </button>`;
+    }).join('');
+
+  const title = S.view === 'client' ? 'تفاصيل العميل' : (VIEWS[S.view] ? VIEWS[S.view].label : '');
+
+  root.innerHTML = `
+    <div class="app">
+      <header class="topbar">
+        <div class="tb-title">
+          ${esc(title)}
+          <small>${esc(S.me.name)} · ${roleLabel(S.me.role)} · <span class="sync-dot" id="syncDot"></span> <span id="syncTxt">${S.lastSync}</span></small>
+        </div>
+        <button class="tb-btn" data-act="refresh">تحديث</button>
+      </header>
+      <nav class="bottom-nav">${nav}</nav>
+      <main class="main">${viewHtml()}</main>
+    </div>
+    ${S.view === 'clients' ? fabHtml() : ''}
+  `;
+
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el) {
+      el.focus();
+      if (selStart !== null && typeof el.setSelectionRange === 'function') {
+        try { el.setSelectionRange(selStart, selStart); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+  wireInputs();
+}
+
+function fabHtml() {
+  return `<button class="fab" data-act="add-client" title="إضافة عميل">＋</button>`;
+}
+
+function viewHtml() {
+  switch (S.view) {
+    case 'home': return homeHtml();
+    case 'clients': return clientsHtml();
+    case 'client': return clientHtml();
+    case 'compare': return S.me.role === 'manager' ? compareHtml() : homeHtml();
+    case 'manage': return S.me.role === 'manager' ? manageHtml() : homeHtml();
+    case 'me': return meHtml();
+    default: return homeHtml();
+  }
+}
+
+/* ------------------------------------------------------------------ home */
+function homeHtml() {
+  const list = filteredClients();
+  const here = list.filter((c) => hasMarked(c, S.date)).length;
+  const side = mySide();
+  const sideLabel = side === 'coach' ? 'الكابتن' : 'الريسيبشن';
+
+  const seg = S.me.role === 'manager' ? `
+    <div class="seg ${S.side === 'coach' ? 'coach' : 'rec'}">
+      <button data-act="side" data-side="coach" class="${S.side === 'coach' ? 'active' : ''}">الكباتن</button>
+      <button data-act="side" data-side="reception" class="${S.side === 'reception' ? 'active' : ''}">الريسيبشن</button>
+    </div>` : `
+    <span class="badge ${side === 'coach' ? 'blue' : 'green'}">تسجيل: ${sideLabel}</span>`;
+
+  const capOptions = ['<option value="all">كل الكباتن</option>']
+    .concat(captains().map((c) => `<option value="${c.id}" ${S.capFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
+    .join('');
+
+  const rows = list.map((c) => rowHtml(c)).join('');
+
+  return `
+    <div class="toolbar">
+      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود..." value="${esc(S.q)}"></div>
+      ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
+    </div>
+
+    <div class="toolbar">
+      <input type="date" class="chip-select" id="datePick" value="${S.date}">
+      ${seg}
+    </div>
+
+    <div class="pill-row" style="margin-bottom:12px">
+      ${[['all', 'الكل'], ['miss', 'لم يحضروا'], ['here', 'حضروا'], ['due', 'عليهم مبلغ'], ['out', 'منتهين']]
+      .map(([k, l]) => `<button class="pill ${S.statusFilter === k ? 'active' : ''}" data-act="status" data-k="${k}">${l}</button>`).join('')}
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n">${list.length}</div><div class="l">إجمالي العملاء</div></div>
+      <div class="stat green"><div class="n">${here}</div><div class="l">حضروا ${fmtDayMonth(S.date)}</div></div>
+      <div class="stat red"><div class="n">${list.length - here}</div><div class="l">لم يحضروا</div></div>
+    </div>
+
+    <div class="card" style="padding:11px 13px">
+      <div class="row-actions">
+        <button class="btn sm" data-act="bulk" data-v="1">تسجيل الكل حاضر</button>
+        <button class="btn sm ghost" data-act="bulk" data-v="0">إلغاء الكل</button>
+        <span style="flex:1"></span>
+        <span class="badge ${side === 'coach' ? 'blue' : 'green'}">${sideLabel}</span>
+      </div>
+    </div>
+
+    <div class="list" id="list">
+      ${rows || `<div class="empty"><div class="big">🔍</div>لا يوجد عملاء مطابقون</div>`}
+    </div>`;
+}
+
+function rowHtml(c) {
+  const marked = hasMarked(c, S.date);
+  const side = mySide();
+  const att = attendedOf(c);
+  const total = c.sessions || 0;
+  const pct = total ? Math.min(100, Math.round((att / total) * 100)) : 0;
+  const barClass = total && att > total ? 'over' : total && att / total > 0.85 ? 'warn' : '';
+  const expired = isExpired(c);
+  const due = dueOf(c);
+
+  return `
+    <div class="row open" data-act="open-client" data-id="${c.id}">
+      <div class="row-main">
+        <div class="row-title">
+          ${esc(c.name)}
+          ${expired ? '<span class="badge red">منتهي</span>' : ''}
+          ${c.sessions ? `<span class="badge gray">${att}/${total} جلسة</span>` : ''}
+          ${S.me.role === 'manager' && due > 0 ? `<span class="badge amber">مستحق ${money(due)}</span>` : ''}
+        </div>
+        <div class="row-sub">${esc(captainName(c.captainId))}${c.subEnd ? ' · ينتهي ' + fmtShort(c.subEnd) : ''}</div>
+        ${total ? `<div class="bar"><i class="${barClass}" style="width:${pct}%"></i></div>` : ''}
+      </div>
+      <button class="att-btn ${marked ? (side === 'coach' ? 'on-coach' : 'on-rec') : ''}"
+              data-act="toggle" data-id="${c.id}"
+              aria-label="${marked ? 'إلغاء الحضور' : 'تسجيل حضور'}">${marked ? '✓' : ''}</button>
+    </div>`;
+}
+
+/* --------------------------------------------------------------- clients */
+function clientsHtml() {
+  const q = S.q.trim().toLowerCase();
+  const list = clients().filter((c) => {
+    if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
+    if (S.statusFilter === 'out' && c.active === false) return false;
+    if (!q) return true;
+    return (c.name + ' ' + (c.code || '')).toLowerCase().indexOf(q) >= 0;
+  });
+
+  const capOptions = ['<option value="all">كل الكباتن</option>']
+    .concat(captains().map((c) => `<option value="${c.id}" ${S.capFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
+    .join('');
+
+  const totalDue = S.me.role === 'manager'
+    ? list.reduce((s, c) => s + dueOf(c), 0) : 0;
+
+  return `
+    <div class="toolbar">
+      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود..." value="${esc(S.q)}"></div>
+      ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
+    </div>
+
+    ${totalDue > 0 ? `<div class="stats" style="grid-template-columns:1fr 1fr">
+      <div class="stat"><div class="n">${list.length}</div><div class="l">عدد العملاء</div></div>
+      <div class="stat red"><div class="n">${money(totalDue)}</div><div class="l">إجمالي المستحق</div></div>
+    </div>` : ''}
+
+    <div class="list" id="list">
+      ${list.map((c) => clientCardHtml(c)).join('') || `<div class="empty"><div class="big">👥</div>لا يوجد عملاء</div>`}
+    </div>`;
+}
+
+function clientCardHtml(c) {
+  const att = attendedOf(c);
+  const total = c.sessions || 0;
+  const pct = total ? Math.min(100, Math.round((att / total) * 100)) : 0;
+  const due = dueOf(c);
+  const canSeeMoney = S.me.role === 'manager';
+
+  return `
+    <div class="row open" data-act="open-client" data-id="${c.id}">
+      <div class="row-main">
+        <div class="row-title">
+          ${esc(c.name)}
+          ${c.active === false ? '<span class="badge gray">ملغي</span>' : ''}
+          ${isExpired(c) ? '<span class="badge red">منتهي</span>' : ''}
+        </div>
+        <div class="row-sub">
+          ${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}
+          ${c.subStart ? ' · اشترك ' + fmtShort(c.subStart) : ''}
+          ${c.subEnd ? ' · ينتهي ' + fmtShort(c.subEnd) : ''}
+        </div>
+        ${total ? `<div class="bar"><i class="${att > total ? 'over' : att / total > 0.85 ? 'warn' : ''}" style="width:${pct}%"></i></div>` : ''}
+        <div class="row-sub" style="margin-top:4px">
+          ${total ? `جلسات: ${att} من ${total} · متبقى ${remainingSessions(c)}` : 'بدون تحديد جلسات'}
+        </div>
+        ${canSeeMoney ? `<div class="row-money">
+            ${c.total ? `إجمالي ${money(c.total)} · <span class="paid">مدفوع ${money(c.paid)}</span>` : ''}
+            ${due > 0 ? ` · <span class="due">متبقى ${money(due)}</span>` : ''}
+          </div>` : ''}
+      </div>
+      <span style="color:var(--muted)">‹</span>
+    </div>`;
+}
+
+/* ---------------------------------------------------------- client detail */
+function clientHtml() {
+  const c = clients().find((x) => x.id === S.params.id);
+  if (!c) return `<div class="empty"><div class="big">😕</div>العميل غير موجود</div>`;
+
+  const att = attendedOf(c);
+  const total = c.sessions || 0;
+  const due = dueOf(c);
+  const canEditMoney = S.me.role === 'manager';
+  const canEditInfo = S.me.role === 'manager' || S.me.role === 'reception';
+  const showMoney = S.me.role === 'manager';
+
+  return `
+    <button class="btn ghost sm" data-act="nav" data-view="clients" style="margin-bottom:12px">› رجوع للعملاء</button>
+
+    <div class="detail-head">
+      <div class="dh-name">${esc(c.name)}</div>
+      <div class="dh-sub">${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}</div>
+      <div class="dh-tags">
+        ${c.subStart ? `<span class="badge">اشترك ${fmtShort(c.subStart)}</span>` : ''}
+        ${c.subEnd ? `<span class="badge">ينتهي ${fmtShort(c.subEnd)}</span>` : ''}
+        ${isExpired(c) ? '<span class="badge" style="background:#fecaca;color:#b91c1c">منتهي الصلاحية</span>' : ''}
+        ${c.active === false ? '<span class="badge" style="background:#e2e8f0;color:#475569">ملغي</span>' : ''}
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n">${att}</div><div class="l">حضر من ${total || '—'}</div></div>
+      <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">جلسات متبقية</div></div>
+      <div class="stat ${showMoney && due > 0 ? 'red' : ''}"><div class="n">${showMoney ? (due > 0 ? money(due) : '0') : '—'}</div><div class="l">${showMoney ? 'متبقى مبلغ' : 'المبلغ للإدارة'}</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">الاشتراك والجلسات <span class="spacer"></span>
+        ${canEditInfo ? `<button class="btn xs outline" data-act="edit-client" data-id="${c.id}">تعديل</button>` : ''}
+      </div>
+      <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${fmtDate(c.subStart)}</span></div>
+      <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${fmtDate(c.subEnd)}</span></div>
+      <div class="kv"><span class="k">عدد الجلسات</span><span class="v">${total || '—'}</span></div>
+      ${S.me.role === 'manager' ? `<div class="kv"><span class="k">حضور الكابتن</span><span class="v">${coachCount(c)}</span></div>
+      <div class="kv"><span class="k">حضور الريسيبشن</span><span class="v">${recCount(c)}</span></div>` : ''}
+      <div class="kv"><span class="k">حضور (احسب جهة)</span><span class="v">${att}</span></div>
+      ${S.me.role === 'manager' && c.attLegacy ? `<div class="kv"><span class="k">المسجل بالشيت القديم</span><span class="v">${c.attLegacy}</span></div>` : ''}
+    </div>
+
+    ${canEditMoney ? `
+    <div class="card">
+      <div class="card-title">المبالغ <span class="spacer"></span>
+        <button class="btn xs outline" data-act="edit-money" data-id="${c.id}">تعديل</button>
+      </div>
+      <div class="kv"><span class="k">إجمالي المبلغ</span><span class="v">${money(c.total)}</span></div>
+      <div class="kv"><span class="k">المدفوع</span><span class="v ok">${money(c.paid)}</span></div>
+      <div class="kv"><span class="k">المتبقي</span><span class="v ${due > 0 ? 'due' : ''}">${money(due)}</span></div>
+    </div>` : ''}
+
+    <div class="card">
+      <div class="card-title">الحضور
+        <span class="spacer"></span>
+        ${S.me.role === 'manager' ? `
+          <div class="seg ${S.side === 'coach' ? 'coach' : 'rec'}" style="transform:scale(.9);transform-origin:right center">
+            <button data-act="side" data-side="coach" class="${S.side === 'coach' ? 'active' : ''}">كابتن</button>
+            <button data-act="side" data-side="reception" class="${S.side === 'reception' ? 'active' : ''}">ريسيبشن</button>
+          </div>` : `<span class="badge ${mySide() === 'coach' ? 'blue' : 'green'}">${mySide() === 'coach' ? 'الكابتن' : 'الريسيبشن'}</span>`}
+      </div>
+      ${S.me.role === 'manager' ? `<div class="note" style="margin-bottom:10px">اضغط على أي يوم لتسجيله للجهة المحددة (${S.side === 'coach' ? 'الكابتن' : 'الريسيبشن'})</div>` : ''}
+      ${calendarHtml(c)}
+      <div class="legend">
+        <span><i style="background:var(--coach)"></i> الكابتن</span>
+        <span><i style="background:var(--rec)"></i> الريسيبشن</span>
+        <span><i style="background:var(--brand-2)"></i> الطرفان</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">إضافة حضور يدوي</div>
+      <div class="row-actions">
+        <input type="date" class="chip-select" id="attDate" value="${S.date}">
+        <button class="btn sm" data-act="add-att" data-id="${c.id}">تسجيل حضور</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">سجل التواريخ</div>
+      ${attendanceChipsHtml(c)}
+    </div>
+
+    ${c.notes ? `<div class="card"><div class="card-title">ملاحظات</div><div class="note">${esc(c.notes)}</div></div>` : ''}
+
+    ${S.me.role === 'manager' ? `
+    <div class="row-actions" style="margin-top:6px">
+      <button class="btn sm outline" data-act="edit-client" data-id="${c.id}">تعديل بيانات العميل</button>
+      <button class="btn sm danger" data-act="del-client" data-id="${c.id}">حذف</button>
+    </div>` : ''}`;
+}
+
+function attendanceChipsHtml(c) {
+  const groups = {};
+  const src = S.me.role === 'manager'
+    ? (c.attCoach || []).map((d) => ({ d, s: 'c' })).concat((c.attRec || []).map((d) => ({ d, s: 'r' })))
+    : datesOf(c).map((d) => ({ d, s: mySide() === 'coach' ? 'c' : 'r' }));
+
+  if (!src.length) return `<div class="note">لا توجد تواريخ حضور مسجلة بعد.</div>`;
+
+  src.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+  src.forEach((x) => {
+    const k = ymOf(x.d);
+    (groups[k] = groups[k] || []).push(x);
+  });
+
+  return Object.keys(groups).sort().reverse().map((k) => `
+    <div class="section-label">${monthTitle(k)}</div>
+    <div class="chips">
+      ${groups[k].map((x) => `
+        <span class="chip ${x.s === 'c' ? 'c' : 'r'}">
+          ${fmtDayMonth(x.d)}
+          <button data-act="del-att" data-id="${c.id}" data-date="${x.d}" data-side="${x.s === 'c' ? 'coach' : 'reception'}" title="حذف">×</button>
+        </span>`).join('')}
+    </div>`).join('');
+}
+
+/* ---------------------------------------------------------------- calendar */
+function calendarHtml(c) {
+  const ym = S.calMonth;
+  const p = ym.split('-').map(Number);
+  const y = p[0], m = p[1];
+  const first = new Date(y, m - 1, 1);
+  const lead = (first.getDay() + 1) % 7; // week starts Saturday
+  const days = new Date(y, m, 0).getDate();
+  const today = todayStr();
+  const coachSet = new Set(c.attCoach || []);
+  const recSet = new Set(c.attRec || []);
+  const showCoach = S.me.role === 'manager' || S.me.role === 'coach';
+  const showRec = S.me.role === 'manager' || S.me.role === 'reception';
+
+  const dow = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+    .map((d) => `<div class="dow">${d}</div>`).join('');
+
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += `<div class="cal-cell empty"></div>`;
+  for (let d = 1; d <= days; d++) {
+    const iso = y + '-' + pad(m) + '-' + pad(d);
+    const inC = showCoach && coachSet.has(iso);
+    const inR = showRec && recSet.has(iso);
+    const cls = ['cal-cell'];
+    if (inC && inR) cls.push('both');
+    else if (inC) cls.push('only-c');
+    else if (inR) cls.push('only-r');
+    if (iso === today) cls.push('today');
+    if (iso > today) cls.push('future');
+    cells += `<div class="${cls.join(' ')}" ${iso <= today ? `data-act="cal-day" data-id="${c.id}" data-date="${iso}"` : ''}>
+      <span>${d}</span>
+      <span class="dots">${inC ? '<i class="c"></i>' : ''}${inR ? '<i class="r"></i>' : ''}</span>
+    </div>`;
+  }
+
+  return `
+    <div class="cal">
+      <div class="cal-head">
+        <button data-act="cal-prev">‹</button>
+        <span class="m">${monthTitle(ym)}</span>
+        <button data-act="cal-next">›</button>
+      </div>
+      <div class="cal-grid">${dow}${cells}</div>
+    </div>`;
+}
+
+/* --------------------------------------------------------------- compare */
+function compareRows() {
+  const from = S.cmpFrom, to = S.cmpTo;
+  return clients().map((c) => {
+    const a = (c.attCoach || []).filter((d) => (!from || d >= from) && (!to || d <= to));
+    const b = (c.attRec || []).filter((d) => (!from || d >= from) && (!to || d <= to));
+    const missRec = a.filter((d) => !b.includes(d));
+    const missCoach = b.filter((d) => !a.includes(d));
+    const status = missRec.length && missCoach.length ? 'اختلاف'
+      : missRec.length ? 'ريسيبشن مقصّر'
+      : missCoach.length ? 'كابتن مقصّر' : 'متطابق';
+    return { c, a, b, missRec, missCoach, status };
+  });
+}
+
+function compareHtml() {
+  if (!S.cmpFrom) S.cmpFrom = S.state.settings.compareFrom || ymOf(todayStr()) + '-01';
+  if (!S.cmpTo) S.cmpTo = S.state.settings.compareTo || todayStr();
+
+  let rows = compareRows();
+  if (S.cmpCap !== 'all') rows = rows.filter((r) => r.c.captainId === S.cmpCap);
+  if (S.cmpStatus !== 'all') rows = rows.filter((r) => r.status === S.cmpStatus);
+
+  const totCoach = rows.reduce((s, r) => s + r.a.length, 0);
+  const totRec = rows.reduce((s, r) => s + r.b.length, 0);
+  const missRec = rows.reduce((s, r) => s + r.missRec.length, 0);
+  const missCoach = rows.reduce((s, r) => s + r.missCoach.length, 0);
+  const diffClients = rows.filter((r) => r.status !== 'متطابق').length;
+
+  let verdict = 'الجهتان متطابقتان ✔';
+  let verdictCls = 'green';
+  if (missRec > missCoach) { verdict = 'التقصير أكبر عند الريسيبشن (' + missRec + ' يوم)'; verdictCls = 'red'; }
+  else if (missCoach > missRec) { verdict = 'التقصير أكبر عند الكباتن (' + missCoach + ' يوم)'; verdictCls = 'blue'; }
+  else if (missRec > 0) { verdict = 'التقصير متساوٍ بين الجهتين (' + missRec + ' يوم)'; verdictCls = 'amber'; }
+
+  const capOptions = ['<option value="all">كل الكباتن</option>']
+    .concat(captains().map((c) => `<option value="${c.id}" ${S.cmpCap === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
+    .join('');
+
+  const statusBadge = (s) => {
+    const cls = s === 'متطابق' ? 'green' : s === 'ريسيبشن مقصّر' ? 'red' : s === 'كابتن مقصّر' ? 'blue' : 'amber';
+    return `<span class="badge ${cls}">${s}</span>`;
+  };
+
+  const tableRows = rows.map((r) => `
+    <tr class="${r.status !== 'متطابق' ? 'bad' : ''}">
+      <td class="name">${esc(r.c.name)}</td>
+      <td>${esc(captainName(r.c.captainId))}</td>
+      <td class="num" style="color:var(--coach)">${r.a.length}</td>
+      <td class="num" style="color:var(--rec)">${r.b.length}</td>
+      <td class="num">${r.missRec.length || '—'}</td>
+      <td class="num">${r.missCoach.length || '—'}</td>
+      <td>${statusBadge(r.status)}</td>
+    </tr>`).join('');
+
+  const cards = rows.map((r) => `
+    <div class="cmp-card">
+      <div class="top"><span class="nm">${esc(r.c.name)}</span>${statusBadge(r.status)}</div>
+      <div class="row-sub">${esc(captainName(r.c.captainId))}</div>
+      <div class="counts">
+        <div><div class="n" style="color:var(--coach)">${r.a.length}</div><div class="l">كابتن</div></div>
+        <div><div class="n" style="color:var(--rec)">${r.b.length}</div><div class="l">ريسيبشن</div></div>
+        <div><div class="n">${r.c.sessions || '—'}</div><div class="l">الجلسات</div></div>
+      </div>
+      ${r.missRec.length || r.missCoach.length ? `<div class="miss">
+        ${r.missRec.length ? `<div class="m-row"><span class="tag" style="color:var(--danger)">ناقص عند الريسيبشن:</span><span>${r.missRec.map(fmtDayMonth).join('، ')}</span></div>` : ''}
+        ${r.missCoach.length ? `<div class="m-row"><span class="tag" style="color:var(--coach)">ناقص عند الكابتن:</span><span>${r.missCoach.map(fmtDayMonth).join('، ')}</span></div>` : ''}
+      </div>` : ''}
+    </div>`).join('');
+
+  return `
+    <div class="card" style="background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#fff">
+      <div style="font-size:17px;font-weight:800">⚖ تقرير المقارنة بين الجهتين</div>
+      <div style="opacity:.9;font-size:13px;margin-top:4px">من ${fmtShort(S.cmpFrom)} إلى ${fmtShort(S.cmpTo)}</div>
+    </div>
+
+    <div class="stats" style="grid-template-columns:1fr 1fr">
+      <div class="stat blue"><div class="n">${totCoach}</div><div class="l">أيام تسجيل الكباتن</div></div>
+      <div class="stat green"><div class="n">${totRec}</div><div class="l">أيام تسجيل الريسيبشن</div></div>
+    </div>
+    <div class="stats" style="grid-template-columns:1fr 1fr">
+      <div class="stat red"><div class="n">${missRec}</div><div class="l">أيام ناقصة عند الريسيبشن</div></div>
+      <div class="stat blue"><div class="n">${missCoach}</div><div class="l">أيام ناقصة عند الكباتن</div></div>
+    </div>
+
+    <div class="card">
+      <div class="kv"><span class="k">الطرف الأكبر نقصًا</span><span class="v" style="color:${verdictCls === 'red' ? 'var(--danger)' : verdictCls === 'blue' ? 'var(--coach)' : 'var(--ok)'}">${verdict}</span></div>
+      <div class="kv"><span class="k">عدد العملاء المختلفين</span><span class="v">${diffClients} من ${rows.length}</span></div>
+    </div>
+
+    <div class="toolbar">
+      <input type="date" class="chip-select" id="cmpFrom" value="${S.cmpFrom}">
+      <input type="date" class="chip-select" id="cmpTo" value="${S.cmpTo}">
+      <select class="chip-select" id="cmpCap">${capOptions}</select>
+      <select class="chip-select" id="cmpStatus">
+        ${['all', 'متطابق', 'ريسيبشن مقصّر', 'كابتن مقصّر', 'اختلاف'].map((s) =>
+    `<option value="${s}" ${S.cmpStatus === s ? 'selected' : ''}>${s === 'all' ? 'كل الحالات' : s}</option>`).join('')}
+      </select>
+      <button class="btn sm outline" data-act="export-compare">⬇ تصدير CSV</button>
+    </div>
+
+    <div class="table-wrap desk card" style="padding:6px">
+      <table class="cmp">
+        <thead><tr>
+          <th>العميل</th><th>الكابتن</th><th>كابتن</th><th>ريسيبشن</th>
+          <th>ناقص ريسيبشن</th><th>ناقص كابتن</th><th>الحالة</th>
+        </tr></thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+    </div>
+
+    <div class="cmp-cards">${cards}</div>
+    ${!rows.length ? `<div class="empty"><div class="big">⚖</div>لا توجد نتائج في هذه الفترة</div>` : ''}`;
+}
+
+/* --------------------------------------------------------------- manage */
+function manageHtml() {
+  const tabs = [
+    ['captains', 'الكباتن'],
+    ['reception', 'الريسيبشن'],
+    ['accounts', 'الحسابات'],
+    ['settings', 'الإعدادات'],
+    ['data', 'النسخ والتصدير'],
+  ];
+
+  let body = '';
+  if (S.mtab === 'captains') body = captainsMgrHtml();
+  else if (S.mtab === 'reception') body = receptionMgrHtml();
+  else if (S.mtab === 'accounts') body = accountsMgrHtml();
+  else if (S.mtab === 'settings') body = settingsMgrHtml();
+  else body = dataMgrHtml();
+
+  return `
+    <div class="tabs">
+      ${tabs.map(([k, l]) => `<button data-act="mtab" data-k="${k}" class="${S.mtab === k ? 'active' : ''}">${l}</button>`).join('')}
+    </div>
+    ${body}`;
+}
+
+function captainsMgrHtml() {
+  const rows = captains().map((c) => {
+    const n = clients().filter((x) => x.captainId === c.id).length;
+    const acc = (S.state.accounts || []).find((a) => a.refId === c.id && a.role === 'coach');
+    return `
+      <div class="manage-row">
+        <div class="mr-main">
+          <div class="mr-name">${esc(c.name)} ${c.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
+          <div class="mr-sub">${n} عميل · ${acc ? 'دخول: ' + esc(acc.name) + ' (رقم سري ****)' : 'بدون حساب دخول'}</div>
+        </div>
+        <button class="btn xs outline" data-act="edit-captain" data-id="${c.id}">تعديل</button>
+        <button class="btn xs danger" data-act="del-captain" data-id="${c.id}">حذف</button>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="note" style="margin-bottom:12px">
+      أضف أسماء الكباتن هنا — عند الإضافة يُنشأ لهم حساب دخول برقم سري مؤقت <b>1111</b> يمكنك تغييره من تبويب الحسابات.
+    </div>
+    ${rows || `<div class="empty"><div class="big">🏋️</div>لا يوجد كباتن</div>`}
+    <button class="btn" data-act="add-captain">＋ إضافة كابتن</button>`;
+}
+
+function receptionMgrHtml() {
+  const rows = ((S.state.receptionists) || []).map((r) => {
+    const acc = (S.state.accounts || []).find((a) => a.refId === r.id && a.role === 'reception');
+    return `
+      <div class="manage-row">
+        <div class="mr-main">
+          <div class="mr-name">${esc(r.name)} ${r.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
+          <div class="mr-sub">${acc ? 'دخول: ' + esc(acc.name) : 'بدون حساب دخول'}</div>
+        </div>
+        <button class="btn xs outline" data-act="edit-rec" data-id="${r.id}">تعديل</button>
+        <button class="btn xs danger" data-act="del-rec" data-id="${r.id}">حذف</button>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="note" style="margin-bottom:12px">
+      أسماء موظفي الريسيبشن — يُنشأ لكل منهم حساب دخول برقم سري مؤقت <b>2222</b>.
+    </div>
+    ${rows || `<div class="empty"><div class="big">🛎️</div>لا يوجد موظفو ريسيبشن</div>`}
+    <button class="btn" data-act="add-rec">＋ إضافة موظف ريسيبشن</button>`;
+}
+
+function accountsMgrHtml() {
+  const roleTag = (r) => `<span class="badge ${r === 'manager' ? '' : r === 'coach' ? 'blue' : 'green'}">${roleLabel(r)}</span>`;
+  const rows = (S.state.accounts || []).map((a) => `
+    <div class="manage-row">
+      <div class="mr-main">
+        <div class="mr-name">${esc(a.name)} ${a.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
+        <div class="mr-sub">${roleTag(a.role)} · الرقم السري: <b>${esc(a.pin)}</b></div>
+      </div>
+      <button class="btn xs outline" data-act="edit-account" data-id="${a.id}">تعديل</button>
+      <button class="btn xs danger" data-act="del-account" data-id="${a.id}">حذف</button>
+    </div>`).join('');
+
+  return `
+    <div class="note" style="margin-bottom:12px">الحسابات المستخدمة لتسجيل الدخول. غيّر الأرقام السرية بعد أول استخدام.</div>
+    ${rows}
+    <button class="btn" data-act="add-account">＋ إضافة حساب</button>`;
+}
+
+function settingsMgrHtml() {
+  const s = S.state.settings;
+  return `
+    <form id="settingsForm" class="card">
+      <div class="card-title">إعدادات عامة</div>
+      <div class="field"><label>اسم النظام / النادي</label><input name="appName" value="${esc(s.appName || '')}"></div>
+      <div class="field"><label>العملة</label><input name="currency" value="${esc(s.currency || 'ج.م')}"></div>
+      <div class="field"><label>سعر الجلسة (اختياري)</label><input name="sessionPrice" type="number" min="0" step="0.5" value="${s.sessionPrice || 0}"></div>
+      <div class="grid2">
+        <div class="field"><label>من تاريخ (للمقارنة)</label><input name="compareFrom" type="date" value="${esc(s.compareFrom || '')}"></div>
+        <div class="field"><label>إلى تاريخ (للمقارنة)</label><input name="compareTo" type="date" value="${esc(s.compareTo || '')}"></div>
+      </div>
+      <button class="btn" type="submit">حفظ الإعدادات</button>
+    </form>
+
+    <form id="pinForm" class="card">
+      <div class="card-title">تغيير الرقم السري الخاص بي</div>
+      <div class="field"><label>الرقم السري الحالي</label><input name="oldPin" type="password" inputmode="numeric" required></div>
+      <div class="field"><label>الرقم السري الجديد</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
+      <div class="field"><label>تأكيد الرقم الجديد</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
+      <button class="btn outline" type="submit">تغيير الرقم السري</button>
+    </form>`;
+}
+
+function dataMgrHtml() {
+  const from = S.cmpFrom || S.state.settings.compareFrom || '';
+  const to = S.cmpTo || S.state.settings.compareTo || '';
+  return `
+    <div class="card">
+      <div class="card-title">تصدير ملفات Excel / CSV</div>
+      <div class="row-actions">
+        <button class="btn sm outline" data-act="export" data-what="clients">كل العملاء</button>
+        <button class="btn sm outline" data-act="export" data-what="compare">تقرير المقارنة</button>
+        <button class="btn sm outline" data-act="export" data-what="attendance">سجل الحضور</button>
+      </div>
+      <div class="note" style="margin-top:10px">الفترة: ${from ? fmtShort(from) : 'الكل'} → ${to ? fmtShort(to) : 'الكل'} (تُعدّل من شاشة المقارنة)</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">النسخ الاحتياطي</div>
+      <div class="row-actions" style="margin-bottom:10px">
+        <button class="btn sm" data-act="backup">⬇ تنزيل نسخة احتياطية</button>
+        <label class="btn sm ghost" style="cursor:pointer">⬆ استعادة من ملف
+          <input type="file" id="restoreFile" accept="application/json,.json" class="hidden">
+        </label>
+      </div>
+      <div class="note">احتفظ بنسخة احتياطية أسبوعيًا. الاستعادة تستبدل كل البيانات الحالية.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">إحصائيات</div>
+      <div class="kv"><span class="k">عدد العملاء</span><span class="v">${clients().length}</span></div>
+      <div class="kv"><span class="k">عدد الكباتن</span><span class="v">${captains().length}</span></div>
+      <div class="kv"><span class="k">عدد الريسيبشن</span><span class="v">${(S.state.receptionists || []).length}</span></div>
+      <div class="kv"><span class="k">آخر تحديث للبيانات</span><span class="v">${esc((S.state.updatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
+      <div class="kv"><span class="k">رقم النسخة</span><span class="v">${S.state.version}</span></div>
+    </div>`;
+}
+
+/* ------------------------------------------------------------------- me */
+function meHtml() {
+  const myCoach = S.me.role === 'coach';
+  const mine = myCoach ? clients() : [];
+  return `
+    <div class="detail-head">
+      <div class="dh-name">${esc(S.me.name)}</div>
+      <div class="dh-sub">${roleLabel(S.me.role)}${myCoach ? ' · ' + esc(captainName(S.me.refId)) : ''}</div>
+    </div>
+
+    ${myCoach ? `
+    <div class="stats" style="grid-template-columns:1fr 1fr">
+      <div class="stat"><div class="n">${mine.length}</div><div class="l">عدد عملائك</div></div>
+      <div class="stat blue"><div class="n">${mine.reduce((s, c) => s + coachCount(c), 0)}</div><div class="l">إجمالي أيام الحضور</div></div>
+    </div>` : ''}
+
+    <div class="card">
+      <div class="card-title">الجلسة</div>
+      <div class="kv"><span class="k">الاسم</span><span class="v">${esc(S.me.name)}</span></div>
+      <div class="kv"><span class="k">الصلاحية</span><span class="v">${roleLabel(S.me.role)}</span></div>
+      <div class="kv"><span class="k">آخر مزامنة</span><span class="v">${S.lastSync}</span></div>
+    </div>
+
+    <form id="pinForm" class="card">
+      <div class="card-title">تغيير الرقم السري</div>
+      <div class="field"><label>الرقم السري الحالي</label><input name="oldPin" type="password" inputmode="numeric" required></div>
+      <div class="field"><label>الرقم السري الجديد</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
+      <div class="field"><label>تأكيد الرقم الجديد</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
+      <button class="btn outline" type="submit">تغيير الرقم السري</button>
+    </form>
+
+    <button class="btn danger" data-act="logout">تسجيل الخروج</button>`;
+}
+
+/* ------------------------------------------------------------- wiring */
+function wireInputs() {
+  const q = document.getElementById('q');
+  if (q) {
+    q.addEventListener('input', () => {
+      S.q = q.value;
+      const list = document.getElementById('list');
+      if (list) {
+        if (S.view === 'home') list.innerHTML = filteredClients().map(rowHtml).join('') ||
+          `<div class="empty"><div class="big">🔍</div>لا يوجد عملاء مطابقون</div>`;
+        else list.innerHTML = clients().filter((c) => {
+          const t = S.q.trim().toLowerCase();
+          if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
+          if (!t) return true;
+          return (c.name + ' ' + (c.code || '')).toLowerCase().indexOf(t) >= 0;
+        }).map(clientCardHtml).join('') || `<div class="empty"><div class="big">👥</div>لا يوجد عملاء</div>`;
+      }
+    });
+  }
+
+  const cap = document.getElementById('capFilter');
+  if (cap) cap.addEventListener('change', () => { S.capFilter = cap.value; render(); });
+
+  const dp = document.getElementById('datePick');
+  if (dp) dp.addEventListener('change', () => { S.date = dp.value || todayStr(); render(); });
+
+  const rf = document.getElementById('cmpFrom');
+  if (rf) rf.addEventListener('change', () => { S.cmpFrom = rf.value; render(); });
+  const rt = document.getElementById('cmpTo');
+  if (rt) rt.addEventListener('change', () => { S.cmpTo = rt.value; render(); });
+  const rc = document.getElementById('cmpCap');
+  if (rc) rc.addEventListener('change', () => { S.cmpCap = rc.value; render(); });
+  const rs = document.getElementById('cmpStatus');
+  if (rs) rs.addEventListener('change', () => { S.cmpStatus = rs.value; render(); });
+
+  const sf = document.getElementById('settingsForm');
+  if (sf) sf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('settings.save', {
+        appName: sf.appName.value,
+        currency: sf.currency.value,
+        sessionPrice: sf.sessionPrice.value,
+        compareFrom: sf.compareFrom.value,
+        compareTo: sf.compareTo.value,
+      });
+      await refresh();
+      toast('تم حفظ الإعدادات', 'ok');
+    } catch (err) { toast(err.message, 'err'); }
+  });
+
+  const pf = document.getElementById('pinForm');
+  if (pf) pf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (pf.newPin.value !== pf.confirmPin.value) { toast('تأكيد الرقم غير مطابق', 'err'); return; }
+    try {
+      await api('account.changePin', { oldPin: pf.oldPin.value, newPin: pf.newPin.value });
+      toast('تم تغيير الرقم السري', 'ok');
+      pf.reset();
+    } catch (err) { toast(err.message, 'err'); }
+  });
+
+  const restore = document.getElementById('restoreFile');
+  if (restore) restore.addEventListener('change', async () => {
+    const file = restore.files[0];
+    if (!file) return;
+    if (!confirm('استعادة هذه النسخة ستستبدل كل البيانات الحالية. هل أنت متأكد؟')) { restore.value = ''; return; }
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await api('db.restore', { db: parsed });
+      await refresh();
+      toast('تمت الاستعادة بنجاح', 'ok');
+    } catch (err) {
+      toast(err.message || 'ملف غير صالح', 'err');
+    }
+    restore.value = '';
+  });
+}
+
+/* ----------------------------------------------------------------- modal */
+function openModal(title, bodyHtml, onSubmit) {
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal">
+      <h3>${title}</h3>
+      <form id="modalForm">${bodyHtml}
+        <div class="m-actions">
+          <button class="btn" type="submit">حفظ</button>
+          <button class="btn ghost" type="button" data-x="cancel">إلغاء</button>
+        </div>
+      </form>
+    </div>`;
+  document.body.appendChild(back);
+
+  const close = () => back.remove();
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  back.querySelector('[data-x="cancel"]').addEventListener('click', close);
+
+  const form = back.querySelector('#modalForm');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const ok = await onSubmit(new FormData(form), form);
+      if (ok !== false) close();
+    } catch (err) {
+      toast(err.message, 'err');
+      btn.disabled = false;
+    }
+  });
+  const first = form.querySelector('input,select,textarea');
+  if (first) setTimeout(() => first.focus(), 60);
+}
+
+function clientFormBody(c, forCoach) {
+  const capOpts = captains().map((x) =>
+    `<option value="${x.id}" ${c && c.captainId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const isMgr = S.me.role === 'manager';
+  return `
+    <div class="field"><label>اسم العميل *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
+    <div class="grid2">
+      <div class="field"><label>الكود / الرقم</label><input name="code" value="${esc(c ? c.code : '')}"></div>
+      ${forCoach ? `<div class="field"><label>الكابتن</label><input value="${esc(captainName(S.me.refId))}" disabled></div>`
+      : `<div class="field"><label>الكابتن</label><select name="captainId"><option value="">— بدون —</option>${capOpts}</select></div>`}
+    </div>
+    <div class="grid2">
+      <div class="field"><label>تاريخ الاشتراك</label><input name="subStart" type="date" value="${esc(c ? c.subStart : '')}"></div>
+      <div class="field"><label>تاريخ الانتهاء</label><input name="subEnd" type="date" value="${esc(c ? c.subEnd : '')}"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>عدد الجلسات</label><input name="sessions" type="number" min="0" value="${c ? (c.sessions || 0) : 0}"></div>
+      ${S.me.role === 'manager' ? `
+      <div class="field"><label>الإجمالي</label><input name="total" type="number" min="0" step="0.5" value="${c ? (c.total || 0) : 0}"></div>` : ''}
+    </div>
+    ${S.me.role === 'manager' ? `
+    <div class="field"><label>المدفوع</label><input name="paid" type="number" min="0" step="0.5" value="${c ? (c.paid || 0) : 0}"></div>` : ''}
+    <div class="field"><label>ملاحظات</label><textarea name="notes">${esc(c ? c.notes : '')}</textarea></div>
+    ${isMgr ? `<input type="hidden" name="_hasActive" value="1">
+    <div class="field"><label><input type="checkbox" name="active" style="width:auto" ${!c || c.active !== false ? 'checked' : ''}> العميل نشط</label></div>` : ''}`;
+}
+
+function clientPayload(fd) {
+  const p = {
+    name: fd.get('name'),
+    code: fd.get('code') || '',
+    captainId: fd.get('captainId') || undefined,
+    subStart: fd.get('subStart') || '',
+    subEnd: fd.get('subEnd') || '',
+    sessions: fd.get('sessions') || 0,
+    total: fd.get('total') !== null ? fd.get('total') : undefined,
+    paid: fd.get('paid') !== null ? fd.get('paid') : undefined,
+    notes: fd.get('notes') || '',
+  };
+  if (fd.get('_hasActive')) p.active = fd.get('active') !== null;
+  return p;
+}
+
+/* --------------------------------------------------------------- events */
+root.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const act = t.dataset.act;
+
+  try {
+    if (act === 'login-role') { S.loginRole = t.dataset.role; S.loginName = ''; renderLogin(); return; }
+
+    if (act === 'nav') { go(t.dataset.view); return; }
+
+    if (act === 'refresh') { await refresh(); toast('تم التحديث', 'ok'); return; }
+
+    if (act === 'logout') { await doLogout(false); return; }
+
+    if (act === 'side') { S.side = t.dataset.side; render(); return; }
+
+    if (act === 'status') { S.statusFilter = t.dataset.k; render(); return; }
+
+    if (act === 'mtab') { S.mtab = t.dataset.k; render(); return; }
+
+    if (act === 'open-client') {
+      if (e.target.closest('[data-act="toggle"]')) return;
+      S.calMonth = ymOf(S.date);
+      go('client', { id: t.dataset.id });
+      return;
+    }
+
+    if (act === 'toggle') {
+      e.stopPropagation();
+      const id = t.dataset.id;
+      const c = clients().find((x) => x.id === id);
+      if (!c) return;
+      const present = !hasMarked(c, S.date);
+      t.classList.add('on');
+      await api('attendance.set', { clientId: id, side: mySide(), date: S.date, present });
+      await refresh(true);
+      toast(present ? 'تم تسجيل الحضور · ' + c.name : 'تم إلغاء الحضور · ' + c.name, present ? 'ok' : '');
+      return;
+    }
+
+    if (act === 'bulk') {
+      const present = t.dataset.v === '1';
+      const ids = filteredClients().map((c) => c.id);
+      if (!ids.length) { toast('لا يوجد عملاء', 'err'); return; }
+      const j = await api('attendance.bulk', { side: mySide(), date: S.date, present, clientIds: ids });
+      await refresh(true);
+      toast((present ? 'تم تسجيل ' : 'تم إلغاء ') + j.changed + ' عميل', 'ok');
+      return;
+    }
+
+    if (act === 'cal-prev') { S.calMonth = shiftMonth(S.calMonth, -1); render(); return; }
+    if (act === 'cal-next') { S.calMonth = shiftMonth(S.calMonth, 1); render(); return; }
+
+    if (act === 'cal-day') {
+      const id = t.dataset.id, date = t.dataset.date;
+      const c = clients().find((x) => x.id === id);
+      if (!c) return;
+      const present = !datesOf(c).includes(date);
+      await api('attendance.set', { clientId: id, side: mySide(), date, present });
+      await refresh(true);
+      toast(present ? 'تم التسجيل ' + fmtDayMonth(date) : 'تم الحذف ' + fmtDayMonth(date), present ? 'ok' : '');
+      return;
+    }
+
+    if (act === 'add-att') {
+      const date = document.getElementById('attDate').value;
+      if (!date) { toast('اختر التاريخ', 'err'); return; }
+      await api('attendance.set', { clientId: t.dataset.id, side: mySide(), date, present: true });
+      await refresh(true);
+      toast('تم تسجيل الحضور ' + fmtDayMonth(date), 'ok');
+      return;
+    }
+
+    if (act === 'del-att') {
+      e.stopPropagation();
+      await api('attendance.set', { clientId: t.dataset.id, side: t.dataset.side, date: t.dataset.date, present: false });
+      await refresh(true);
+      toast('تم حذف التاريخ', '');
+      return;
+    }
+
+    if (act === 'add-client') { openClientModal(null); return; }
+
+    if (act === 'edit-client') { openClientModal(clients().find((x) => x.id === t.dataset.id)); return; }
+
+    if (act === 'edit-money') { openMoneyModal(clients().find((x) => x.id === t.dataset.id)); return; }
+
+    if (act === 'del-client') {
+      const c = clients().find((x) => x.id === t.dataset.id);
+      if (!c) return;
+      if (!confirm('حذف العميل "' + c.name + '" نهائياً؟')) return;
+      await api('client.delete', { id: c.id });
+      await refresh();
+      toast('تم الحذف', 'ok');
+      go('clients');
+      return;
+    }
+
+    if (act === 'add-captain') { openCaptainModal(null); return; }
+    if (act === 'edit-captain') { openCaptainModal(captains().find((x) => x.id === t.dataset.id)); return; }
+    if (act === 'del-captain') {
+      if (!confirm('حذف هذا الكابتن؟')) return;
+      try { await api('captain.delete', { id: t.dataset.id }); await refresh(); toast('تم الحذف', 'ok'); }
+      catch (err) { toast(err.message, 'err'); }
+      return;
+    }
+
+    if (act === 'add-rec') { openRecModal(null); return; }
+    if (act === 'edit-rec') { openRecModal((S.state.receptionists || []).find((x) => x.id === t.dataset.id)); return; }
+    if (act === 'del-rec') {
+      if (!confirm('حذف هذا الموظف؟')) return;
+      try { await api('receptionist.delete', { id: t.dataset.id }); await refresh(); toast('تم الحذف', 'ok'); }
+      catch (err) { toast(err.message, 'err'); }
+      return;
+    }
+
+    if (act === 'add-account') { openAccountModal(null); return; }
+    if (act === 'edit-account') { openAccountModal((S.state.accounts || []).find((x) => x.id === t.dataset.id)); return; }
+    if (act === 'del-account') {
+      if (!confirm('حذف هذا الحساب؟')) return;
+      try { await api('account.delete', { id: t.dataset.id }); await refresh(); toast('تم الحذف', 'ok'); }
+      catch (err) { toast(err.message, 'err'); }
+      return;
+    }
+
+    if (act === 'export') {
+      const what = t.dataset.what;
+      const q = '?what=' + what + '&from=' + (S.cmpFrom || '') + '&to=' + (S.cmpTo || '');
+      await download('/api/export' + q, what + '-' + todayStr() + '.csv');
+      return;
+    }
+
+    if (act === 'export-compare') {
+      await download('/api/export?what=compare&from=' + (S.cmpFrom || '') + '&to=' + (S.cmpTo || ''),
+        'compare-' + todayStr() + '.csv');
+      return;
+    }
+
+    if (act === 'backup') {
+      await download('/api/backup', 'attendance-backup-' + todayStr() + '.json');
+      return;
+    }
+  } catch (err) {
+    toast(err.message || 'خطأ', 'err');
+  }
+});
+
+function setCoach(c) { return new Set(c.attCoach || []); }
+
+/* ------------------------------------------------------------- modals */function openClientModal(c) {
+  const forCoach = S.me.role === 'coach';
+  const isEdit = !!c;
+  openModal(isEdit ? 'تعديل بيانات العميل' : 'إضافة عميل جديد',
+    clientFormBody(c, forCoach),
+    async (fd) => {
+      const data = clientPayload(fd);
+      if (isEdit) data.id = c.id;
+      if (forCoach) delete data.captainId;
+      await api('client.save', data);
+      await refresh();
+      toast(isEdit ? 'تم الحفظ' : 'تمت إضافة العميل', 'ok');
+      return true;
+    });
+}
+
+function openMoneyModal(c) {
+  if (!c) return;
+  openModal('المبالغ — ' + esc(c.name), `
+    <div class="field"><label>الإجمالي (المطلوب)</label><input name="total" type="number" min="0" step="0.5" value="${c.total || 0}"></div>
+    <div class="field"><label>المدفوع</label><input name="paid" type="number" min="0" step="0.5" value="${c.paid || 0}"></div>
+    <div class="note">المتبقي يُحسب تلقائيًا: الإجمالي − المدفوع</div>`,
+    async (fd) => {
+      await api('client.save', {
+        id: c.id, name: c.name, code: c.code, captainId: c.captainId,
+        subStart: c.subStart, subEnd: c.subEnd, sessions: c.sessions,
+        total: fd.get('total'), paid: fd.get('paid'), notes: c.notes, active: c.active,
+      });
+      await refresh();
+      toast('تم حفظ المبالغ', 'ok');
+      return true;
+    });
+}
+
+function openCaptainModal(c) {
+  const isEdit = !!c;
+  openModal(isEdit ? 'تعديل كابتن' : 'إضافة كابتن', `
+    <div class="field"><label>الاسم *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
+    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${c.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}
+    ${isEdit ? '' : '<div class="note">سيُنشأ حساب دخول تلقائيًا للكابتن برقم سري 1111 (يمكن تغييره من الحسابات)</div>'}`,
+    async (fd) => {
+      const data = { name: fd.get('name'), active: isEdit ? (fd.get('active') !== null) : true };
+      if (isEdit) data.id = c.id;
+      await api('captain.save', data);
+      await refresh();
+      toast('تم الحفظ', 'ok');
+      return true;
+    });
+}
+
+function openRecModal(r) {
+  const isEdit = !!r;
+  openModal(isEdit ? 'تعديل موظف ريسيبشن' : 'إضافة موظف ريسيبشن', `
+    <div class="field"><label>الاسم *</label><input name="name" value="${esc(r ? r.name : '')}" required></div>
+    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${r.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}
+    ${isEdit ? '' : '<div class="note">سيُنشأ حساب دخول تلقائيًا برقم سري 2222 (يمكن تغييره من الحسابات)</div>'}`,
+    async (fd) => {
+      const data = { name: fd.get('name'), active: isEdit ? (fd.get('active') !== null) : true };
+      if (isEdit) data.id = r.id;
+      await api('receptionist.save', data);
+      await refresh();
+      toast('تم الحفظ', 'ok');
+      return true;
+    });
+}
+
+function openAccountModal(a) {
+  const isEdit = !!a;
+  const refList = (arr, label, sel) =>
+    `<option value="">— بدون —</option>` + arr.map((x) =>
+      `<option value="${x.id}" ${sel === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+
+  openModal(isEdit ? 'تعديل حساب' : 'إضافة حساب', `
+    <div class="field"><label>الاسم *</label><input name="name" value="${esc(a ? a.name : '')}" required></div>
+    <div class="field"><label>الصلاحية *</label>
+      <select name="role" id="accRole">
+        ${['manager', 'coach', 'reception'].map((r) =>
+    `<option value="${r}" ${a && a.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field"><label>المرتبط بـ</label>
+      <select name="refId" id="accRef">
+        ${refList(captains(), 'كابتن', a ? a.refId : '')}
+      </select>
+      <div class="hint">اختر الكابتن أو موظف الريسيبشن المرتبط بهذا الحساب</div>
+    </div>
+    <div class="field"><label>${isEdit ? 'رقم سري جديد (اتركه فارغًا للإبقاء)' : 'الرقم السري *'}</label>
+      <input name="pin" type="text" inputmode="numeric" ${isEdit ? '' : 'required'} placeholder="${isEdit ? '••••' : '4-10 أرقام'}">
+    </div>
+    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${a.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}`,
+    async (fd) => {
+      const data = {
+        name: fd.get('name'), role: fd.get('role'), refId: fd.get('refId') || '',
+        pin: fd.get('pin') || '', active: isEdit ? (fd.get('active') !== null) : true,
+      };
+      if (isEdit) data.id = a.id;
+      await api('account.save', data);
+      await refresh();
+      toast('تم الحفظ', 'ok');
+      return true;
+    });
+
+  // dynamic ref list per role
+  const roleSel = document.getElementById('accRole');
+  const refSel = document.getElementById('accRef');
+  if (roleSel && refSel) {
+    roleSel.addEventListener('change', () => {
+      const r = roleSel.value;
+      const cur = refSel.value;
+      const arr = r === 'coach' ? captains() : r === 'reception' ? (S.state.receptionists || []) : [];
+      refSel.innerHTML = `<option value="">— بدون —</option>` + arr.map((x) =>
+        `<option value="${x.id}" ${cur === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+      refSel.disabled = r === 'manager';
+    });
+    roleSel.dispatchEvent(new Event('change'));
+    if (a && a.refId) refSel.value = a.refId;
+  }
+}
+
+/* --------------------------------------------------------------- boot */
+async function boot() {
+  try {
+    await loadUsers();
+  } catch (e) { /* server not ready */ }
+
+  if (S.token) {
+    try {
+      await loadState();
+      render();
+      connectSSE();
+      return;
+    } catch (e) {
+      S.token = '';
+      localStorage.removeItem('pt_token');
+    }
+  }
+  renderLogin();
+}
+
+/* polling to stay in sync across devices (fallback for SSE) */
+setInterval(syncFromServer, 20000);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && S.token) refresh(true);
+});
+
+/* don't yank focus out of a field the user is typing in */
+function typingInField() {
+  const ae = document.activeElement;
+  if (!ae) return false;
+  const tag = (ae.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+}
+
+boot();

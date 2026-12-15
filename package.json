@@ -1,0 +1,13 @@
+{
+  "name": "pt-attendance",
+  "version": "1.0.0",
+  "private": true,
+  "description": "نظام متابعة حضور نادي رياضي - مقارنة الكباتن والريسيبشن",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

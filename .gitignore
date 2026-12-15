@@ -1,0 +1,10 @@
+node_modules/
+data/db.json
+data/db.json.tmp
+backups/
+runtime/
+tools/
+cf-debug*.txt
+tunnel-*.txt
+public-url.txt
+*.log
