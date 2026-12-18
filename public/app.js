@@ -1352,38 +1352,86 @@ function rotationHtml() {
   const assignedClients = clients()
     .filter((client) => client.active !== false && (isManager || client.captainId === S.me.refId))
     .sort((a, b) => String(b.distributedAt || b.createdAt || '').localeCompare(String(a.distributedAt || a.createdAt || '')));
-  const clientRows = assignedClients.map((client) => `
+  const visibleCaptains = (S.state.rotation || []).filter((captain) => isManager || captain.id === S.me.refId);
+  const captainIds = new Set(visibleCaptains.map((captain) => captain.id));
+  const captainGroups = visibleCaptains.map((captain) => {
+    const captainClients = assignedClients.filter((client) => client.captainId === captain.id);
+    return `
+      <section class="rotation-captain-group">
+        <div class="rotation-captain-group-head">
+          <strong>${esc(captain.name)}</strong>
+          <span class="badge">${captainClients.length} عميل</span>
+        </div>
+        <div class="rotation-client-group-list">
+          ${captainClients.map((client) => rotationClientRowHtml(client, isManager)).join('') ||
+            '<div class="rotation-client-empty">لا يوجد عملاء مسندون لهذا الكابتن</div>'}
+        </div>
+      </section>`;
+  }).join('');
+  const unassignedClients = isManager
+    ? assignedClients.filter((client) => !captainIds.has(client.captainId))
+    : [];
+  const unassignedGroup = unassignedClients.length ? `
+    <section class="rotation-captain-group">
+      <div class="rotation-captain-group-head">
+        <strong>عملاء بدون كابتن</strong>
+        <span class="badge">${unassignedClients.length} عميل</span>
+      </div>
+      <div class="rotation-client-group-list">${unassignedClients.map((client) => rotationClientRowHtml(client, true)).join('')}</div>
+    </section>` : '';
+  return `
+    <div class="rotation-view">
+      <section class="card rotation-panel">
+        <div class="card-title">إعدادات روتيشن العملاء الجدد</div>
+        <div class="note">${isManager
+          ? 'رتّب الكباتن، حدّد المشاركين والحصة الشهرية. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا.'
+          : 'هذه القائمة للعرض فقط. تعديل الترتيب والحصص متاح للمدير.'}</div>
+        ${!isManager && myRotation ? `<div class="rotation-own-count">توزيعك هذا الشهر: <strong>${myRotation.monthlyCount || 0}</strong>${myRotation.monthlyQuota ? ` من ${myRotation.monthlyQuota}` : ' عميل'}</div>` : ''}
+        <div class="rotation-list">${rows || '<div class="empty">لا يوجد كباتن في القائمة</div>'}</div>
+        ${isManager ? `
+          <div class="rotation-actions">
+            <button class="btn sm outline" type="button" data-act="rotation-add">＋ إضافة كابتن</button>
+            <button class="btn sm" type="button" data-act="rotation-save">حفظ إعدادات الروتيشن</button>
+          </div>` : ''}
+      </section>
+
+      <section class="card rotation-clients-panel">
+        <div class="rotation-clients-heading">
+          <div>
+            <div class="card-title">عملاء الروتيشن <span class="badge">${assignedClients.length}</span></div>
+            <div class="muted small">${isManager ? 'مجمّعون في مربع مستقل لكل كابتن.' : 'تظهر هنا بيانات العملاء المسندين إليك فقط.'}</div>
+          </div>
+          <button class="btn sm outline" type="button" data-act="nav" data-view="clients">قائمة العملاء</button>
+        </div>
+        ${isManager && clients().some((client) => !client.phone)
+          ? `<div class="note phone-backfill-note">${clients().filter((client) => !client.phone).length} عميل بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بيانات العميل.</div>` : ''}
+        <div class="rotation-client-groups">
+          ${captainGroups || '<div class="empty">لا يوجد كباتن في قائمة الروتيشن</div>'}
+          ${unassignedGroup}
+        </div>
+        ${isManager ? `
+          <div class="rotation-actions">
+            <button class="btn sm" type="button" data-act="rotation-add-client">＋ إضافة عميل</button>
+          </div>` : ''}
+      </section>
+    </div>`;
+}
+
+function rotationClientRowHtml(client, isManager) {
+  const distributedAt = client.distributedAt || client.createdAt || '';
+  return `
     <div class="rotation-client-row">
       <div class="rotation-client-info">
         <strong>${esc(client.name)}</strong>
-        <span>${esc(client.phone || 'لا يوجد رقم هاتف')} · ${esc(captainName(client.captainId))}</span>
-        <small>تاريخ التوزيع: ${client.distributedAt || client.createdAt ? dateValue(fmtShort(client.distributedAt || client.createdAt)) : 'غير محدد'}</small>
+        <span dir="ltr">${esc(client.phone || 'لا يوجد رقم هاتف')}</span>
+        <small>تاريخ التوزيع: ${distributedAt ? dateValue(fmtShort(distributedAt)) : 'غير محدد'}</small>
       </div>
       <div class="rotation-client-actions">
         <button class="btn xs outline" type="button" data-act="open-client" data-id="${esc(client.id)}">عرض</button>
         ${isManager ? `<button class="btn xs outline" type="button" data-act="edit-client" data-id="${esc(client.id)}">تعديل</button>
         <button class="btn xs danger" type="button" data-act="del-client" data-id="${esc(client.id)}">حذف</button>` : ''}
       </div>
-    </div>`).join('');
-  return `
-    <section class="card rotation-panel">
-      <div class="card-title">قائمة روتيشن العملاء الجدد</div>
-      <div class="note">${isManager
-        ? 'رتّب الكباتن، حدّد المشاركين والحصة الشهرية. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا.'
-        : 'هذه القائمة للعرض فقط. تعديل الترتيب والحصص متاح للمدير.'}</div>
-      ${!isManager && myRotation ? `<div class="rotation-own-count">توزيعك هذا الشهر: <strong>${myRotation.monthlyCount || 0}</strong>${myRotation.monthlyQuota ? ` من ${myRotation.monthlyQuota}` : ' عميل'}</div>` : ''}
-      <div class="rotation-list">${rows || '<div class="empty">لا يوجد كباتن في القائمة</div>'}</div>
-      <div class="card-title rotation-clients-title">العملاء الموزعون <span class="badge">${assignedClients.length}</span></div>
-      ${isManager && clients().some((client) => !client.phone)
-        ? `<div class="note phone-backfill-note">${clients().filter((client) => !client.phone).length} عميل بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بيانات العميل.</div>` : ''}
-      <div class="rotation-clients">${clientRows || '<div class="empty">لا يوجد عملاء موزعون</div>'}</div>
-      ${isManager ? `
-        <div class="rotation-actions">
-          <button class="btn sm outline" type="button" data-act="rotation-add-client">＋ إضافة عميل</button>
-          <button class="btn sm outline" type="button" data-act="rotation-add">＋ إضافة كابتن</button>
-          <button class="btn sm" type="button" data-act="rotation-save">حفظ قائمة الروتيشن</button>
-        </div>` : ''}
-    </section>`;
+    </div>`;
 }
 
 /* --------------------------------------------------------------- manage */
