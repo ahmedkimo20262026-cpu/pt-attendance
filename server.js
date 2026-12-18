@@ -108,6 +108,7 @@ function emptyDb() {
       { id: 'u1', name: 'المدير', role: 'manager', pin: '1234', refId: '', active: true },
     ],
     clients: [],
+    floorReports: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -331,6 +332,7 @@ function clientView(c, acc) {
     id: c.id,
     name: c.name,
     code: c.code || '',
+    phone: c.phone || '',
     captainId: c.captainId || '',
     subStart: c.subStart || '',
     subEnd: c.subEnd || '',
@@ -340,6 +342,9 @@ function clientView(c, acc) {
     active: c.active !== false,
     createdAt: c.createdAt || '',
   };
+  if (acc.role === 'manager' || acc.role === 'coach') {
+    out.distributedAt = c.distributedAt || c.createdAt || '';
+  }
   if (acc.role === 'manager') {
     out.total = c.total || 0;
     out.paid = c.paid || 0;
@@ -361,19 +366,47 @@ function stateFor(acc) {
     version: db.version || 1,
     updatedAt: db.updatedAt || '',
     settings: db.settings,
-    captains: db.captains.map((c) => ({ id: c.id, name: c.name, active: c.active !== false })),
+    captains: db.captains.map((c) => {
+      const captain = { id: c.id, name: c.name, active: c.active !== false };
+      if (acc.role === 'manager') captain.monthlyQuota = toInt(c.monthlyQuota, 0, 5000) || 0;
+      return captain;
+    }),
     receptionists: db.receptionists.map((r) => ({ id: r.id, name: r.name, active: r.active !== false })),
     clients: visibleClients(acc).map((c) => clientView(c, acc)),
   };
+  if (acc.role === 'manager' || acc.role === 'coach') {
+    state.rotation = db.captains
+      .map((captain, index) => ({
+        id: captain.id,
+        name: captain.name,
+        active: captain.active !== false,
+        included: captain.rotationEnabled !== false,
+        order: toInt(captain.rotationOrder !== undefined ? captain.rotationOrder : captain.order, 0, 5000) ?? index,
+      }))
+      .sort((a, b) => a.order - b.order)
+      .map((captain) => {
+        const row = { ...captain };
+        if (acc.role === 'manager' || captain.id === acc.refId) {
+          row.monthlyQuota = toInt(db.captains.find((item) => item.id === captain.id).monthlyQuota, 0, 5000) || 0;
+          row.monthlyCount = monthlyClientCount(captain.id, currentMonthKey());
+        }
+        return row;
+      });
+  }
   if (acc.role === 'manager') {
     state.accounts = db.accounts.map((a) => ({
       id: a.id, name: a.name, role: a.role, pin: a.pin, refId: a.refId || '', active: a.active !== false,
+      lastActivityAt: a.lastActivityAt || '', lastActivityLabel: a.lastActivityLabel || '',
+      lastRegistrationAt: a.lastRegistrationAt || '', lastRegistrationLabel: a.lastRegistrationLabel || '',
     }));
   }
   return state;
 }
 
 /* ---------------------------------------------------------------- operations */
+const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع'];
+const FLOOR_STATUSES = new Set(['good', 'cleaning', 'maintenance']);
+
 function requireManager(acc) {
   if (acc.role !== 'manager') throw new HttpError(403, 'هذه العملية للمدير فقط');
 }
@@ -421,6 +454,9 @@ function normalizeClientInput(data, existing, acc) {
   const out = {
     name: cleanStr(data.name, 120),
     code: cleanStr(data.code, 40),
+    phone: data.phone === undefined ? (c.phone || '') : cleanStr(data.phone, 30)
+      .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+      .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))),
     captainId: cleanStr(data.captainId, 40),
     subStart: isIsoDate(data.subStart) ? data.subStart : '',
     subEnd: isIsoDate(data.subEnd) ? data.subEnd : '',
@@ -432,6 +468,13 @@ function normalizeClientInput(data, existing, acc) {
     active: data.active === undefined ? (c.active !== false) : !!data.active,
   };
   if (!out.name) throw new HttpError(400, 'اسم العميل مطلوب');
+  if ((!existing || c.phone) && !out.phone) throw new HttpError(400, 'رقم هاتف العميل مطلوب');
+  if (out.phone) {
+    const digits = out.phone.replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15) {
+      throw new HttpError(400, 'رقم الهاتف يجب أن يحتوي من 7 إلى 15 رقمًا');
+    }
+  }
   if (out.captainId && !db.captains.some((x) => x.id === out.captainId)) {
     throw new HttpError(400, 'الكابتن غير موجود');
   }
@@ -439,6 +482,40 @@ function normalizeClientInput(data, existing, acc) {
     throw new HttpError(400, 'تاريخ الانتهاء قبل تاريخ الاشتراك');
   }
   return out;
+}
+
+function currentMonthKey() {
+  return new Date().toISOString().slice(0, 7);
+}
+
+function monthlyClientCount(captainId, month) {
+  return db.clients.filter((client) =>
+    client.captainId === captainId &&
+    typeof (client.distributedAt || client.createdAt) === 'string' &&
+    (client.distributedAt || client.createdAt).startsWith(month)
+  ).length;
+}
+
+function nextRotationCaptainId() {
+  const month = currentMonthKey();
+  let selected = null;
+  let selectedScore = Infinity;
+  const orderedCaptains = db.captains.slice().sort((a, b) => {
+    const aOrder = toInt(a.rotationOrder !== undefined ? a.rotationOrder : a.order, 0, 5000) || 0;
+    const bOrder = toInt(b.rotationOrder !== undefined ? b.rotationOrder : b.order, 0, 5000) || 0;
+    return aOrder - bOrder;
+  });
+  for (const captain of orderedCaptains) {
+    if (captain.active === false || captain.rotationEnabled === false) continue;
+    const count = monthlyClientCount(captain.id, month);
+    const quota = toInt(captain.monthlyQuota, 0, 5000) || 0;
+    const score = quota > 0 ? count / quota : count;
+    if (score < selectedScore) {
+      selected = captain;
+      selectedScore = score;
+    }
+  }
+  return selected ? selected.id : '';
 }
 
 const ops = {
@@ -453,24 +530,33 @@ const ops = {
         throw new HttpError(403, 'يمكنك إضافة عملاء فقط، لا التعديل على بيانات موجودة');
       }
       const fields = normalizeClientInput(data, c, acc);
+      const previousCaptainId = c.captainId;
       Object.assign(c, fields);
+      if (fields.captainId !== previousCaptainId) {
+        c.distributedAt = fields.captainId ? new Date().toISOString().slice(0, 10) : '';
+      }
       saveDb();
       return { id: c.id };
     }
     // create
-    if (acc.role === 'coach') {
-      data = Object.assign({}, data, { captainId: acc.refId });
+    if (acc.role === 'coach') throw new HttpError(403, 'إضافة العملاء متاحة للمدير والريسيبشن فقط');
+    if (!data.captainId) {
+      const captainId = nextRotationCaptainId();
+      if (!captainId) throw new HttpError(400, 'لا يوجد كابتن نشط للتوزيع التلقائي');
+      data = Object.assign({}, data, { captainId });
     }
-    if (acc.role !== 'manager' && acc.role !== 'reception' && acc.role !== 'coach') {
+    if (acc.role !== 'manager' && acc.role !== 'reception') {
       throw new HttpError(403, 'غير مصرح');
     }
     const fields = normalizeClientInput(data, null, acc);
+    const distributedAt = new Date().toISOString().slice(0, 10);
     const c = Object.assign({
       id: uid('c'),
       attLegacy: 0,
       attCoach: [],
       attRec: [],
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: distributedAt,
+      distributedAt,
       source: '',
     }, fields);
     db.clients.push(c);
@@ -514,22 +600,131 @@ const ops = {
     return { changed };
   },
 
+  'floorReport.list'(acc, data) {
+    if (acc.role !== 'manager' && acc.role !== 'coach') {
+      throw new HttpError(403, 'تقارير فحص الفلور متاحة للكباتن والإدارة فقط');
+    }
+    const date = isIsoDate(data.date) ? data.date : '';
+    const month = typeof data.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(data.month)
+      ? data.month : '';
+    const scope = data.scope === 'all' ? 'all' : 'month';
+    const reports = (Array.isArray(db.floorReports) ? db.floorReports : [])
+      .filter((report) => {
+        if (!report || typeof report !== 'object') return false;
+        if (acc.role === 'coach' && report.captainId !== acc.refId) return false;
+        if (date && report.date !== date) return false;
+        if (scope === 'month' && month && !(typeof report.date === 'string' && report.date.startsWith(month))) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.date || '').concat(b.updatedAt || '').localeCompare(String(a.date || '').concat(a.updatedAt || '')));
+    return { reports };
+  },
+
+  'floorReport.save'(acc, data) {
+    if (acc.role !== 'coach') throw new HttpError(403, 'تسجيل مهام الفلور للكباتن فقط');
+    if (!isIsoDate(data.date)) throw new HttpError(400, 'تاريخ التقرير غير صالح');
+    const validTime = (value) => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    if (!validTime(data.shiftStart) || !validTime(data.shiftEnd)) {
+      throw new HttpError(400, 'وقت بداية ونهاية الشيفت مطلوبان');
+    }
+    if (!Array.isArray(data.items) || data.items.length !== FLOOR_TASKS.length) {
+      throw new HttpError(400, 'يجب تسجيل نتيجة جميع مهام الفلور');
+    }
+    const items = data.items.map((item, index) => {
+      if (!item || !FLOOR_STATUSES.has(item.status)) {
+        throw new HttpError(400, 'اختر نتيجة صالحة لكل مهمة');
+      }
+      return {
+        task: FLOOR_TASKS[index],
+        status: item.status,
+        note: cleanStr(item.note, 300),
+      };
+    });
+    if (typeof data.photo === 'string' && data.photo.length > 900000) {
+      throw new HttpError(413, 'حجم صورة التقرير كبير جدًا');
+    }
+    const photo = cleanStr(data.photo, 900000);
+    if (photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)) {
+      throw new HttpError(400, 'صورة التقرير غير صالحة');
+    }
+    const captain = db.captains.find((item) => item.id === acc.refId);
+    if (!captain || captain.active === false) throw new HttpError(403, 'حساب الكابتن غير مرتبط بكابتن نشط');
+    if (!Array.isArray(db.floorReports)) db.floorReports = [];
+    const key = [data.date, acc.refId, data.shiftStart, data.shiftEnd].join('|');
+    const existing = db.floorReports.find((report) => report.key === key);
+    const now = new Date().toISOString();
+    const report = {
+      key,
+      date: data.date,
+      captainId: acc.refId,
+      captainName: captain.name,
+      shiftStart: data.shiftStart,
+      shiftEnd: data.shiftEnd,
+      items,
+      photo,
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now,
+    };
+    if (existing) Object.assign(existing, report);
+    else db.floorReports.unshift(report);
+    saveDb();
+    return { id: key, updatedAt: now };
+  },
+
   /* ---------------------------------------------------- captain / rec */
   'captain.save'(acc, data) {
     requireManager(acc);
     const name = cleanStr(data.name, 80);
     if (!name) throw new HttpError(400, 'اسم الكابتن مطلوب');
+    const monthlyQuota = data.monthlyQuota === undefined
+      ? undefined
+      : toInt(data.monthlyQuota, 0, 5000);
+    if (monthlyQuota === null) throw new HttpError(400, 'حصة الروتيشن يجب أن تكون رقمًا بين 0 و5000');
     if (data.id) {
       const c = db.captains.find((x) => x.id === data.id);
       if (!c) throw new HttpError(404, 'الكابتن غير موجود');
       c.name = name;
       c.active = data.active === undefined ? c.active !== false : !!data.active;
+      if (monthlyQuota !== undefined) c.monthlyQuota = monthlyQuota;
       const linked = db.accounts.find((a) => a.refId === c.id && a.role === 'coach');
       if (linked) linked.name = name;
     } else {
-      db.captains.push({ id: uid('cap'), name, active: true });
+      const lastOrder = db.captains.reduce((last, captain, index) =>
+        Math.max(last, toInt(captain.rotationOrder !== undefined ? captain.rotationOrder : captain.order, 0, 5000) ?? index), -1);
+      db.captains.push({
+        id: uid('cap'), name, active: true, monthlyQuota: monthlyQuota || 0,
+        rotationEnabled: true, rotationOrder: lastOrder + 1,
+      });
       const nid = db.captains[db.captains.length - 1].id;
       db.accounts.push({ id: uid('u'), name, role: 'coach', pin: '1111', refId: nid, active: true });
+    }
+    saveDb();
+    return { ok: true };
+  },
+
+  'rotation.update'(acc, data) {
+    requireManager(acc);
+    if (!Array.isArray(data.captains) || data.captains.length !== db.captains.length) {
+      throw new HttpError(400, 'قائمة الروتيشن غير مكتملة');
+    }
+    const seen = new Set();
+    const updates = data.captains.map((item, index) => {
+      if (!item || typeof item.id !== 'string' || seen.has(item.id)) {
+        throw new HttpError(400, 'قائمة الروتيشن تحتوي بيانات غير صالحة');
+      }
+      const captain = db.captains.find((entry) => entry.id === item.id);
+      if (!captain) throw new HttpError(400, 'يوجد كابتن غير موجود في القائمة');
+      const monthlyQuota = toInt(item.monthlyQuota, 0, 5000);
+      if (monthlyQuota === null || typeof item.included !== 'boolean') {
+        throw new HttpError(400, 'تحقق من حصة ومشاركة كل كابتن في الروتيشن');
+      }
+      seen.add(item.id);
+      return { captain, monthlyQuota, included: item.included, order: index };
+    });
+    for (const update of updates) {
+      update.captain.monthlyQuota = update.monthlyQuota;
+      update.captain.rotationEnabled = update.included;
+      update.captain.rotationOrder = update.order;
     }
     saveDb();
     return { ok: true };
@@ -773,12 +968,12 @@ function handleExport(req, res, url) {
       for (const d of filterDates(c.attRec || [], from, to)) rows.push([d, c.name, captainName(c.captainId), 'ريسيبشن', c.source || '']);
     }
   } else {
-    rows = [['م', 'الاسم', 'الكود', 'الكابتن', 'تاريخ الاشتراك', 'تاريخ الانتهاء', 'عدد الجلسات', 'حضور (كابتن)', 'حضور (ريسيبشن)',
+    rows = [['م', 'الاسم', 'الكود', 'الهاتف', 'الكابتن', 'تاريخ التوزيع', 'تاريخ الاشتراك', 'تاريخ الانتهاء', 'عدد الجلسات', 'حضور (كابتن)', 'حضور (ريسيبشن)',
       'المتبقي (جلسات)', 'الإجمالي', 'المدفوع', 'المتبقي (مبلغ)', 'الحالة', 'ملاحظات']];
     db.clients.forEach((c, i) => {
       const coach = (c.attCoach || []).length;
       const rec = (c.attRec || []).length;
-      rows.push([i + 1, c.name, c.code || '', captainName(c.captainId), c.subStart || '', c.subEnd || '', c.sessions || 0,
+      rows.push([i + 1, c.name, c.code || '', c.phone || '', captainName(c.captainId), c.distributedAt || c.createdAt || '', c.subStart || '', c.subEnd || '', c.sessions || 0,
         coach, rec, Math.max(0, (c.sessions || 0) - Math.max(coach, rec)),
         c.total || 0, c.paid || 0, Math.max(0, (c.total || 0) - (c.paid || 0)),
         c.active === false ? 'ملغي' : 'ساري', c.notes || '']);
@@ -795,6 +990,41 @@ function handleExport(req, res, url) {
 
 function filterDates(arr, from, to) {
   return arr.filter((d) => (!from || d >= from) && (!to || d <= to));
+}
+
+function recordAccountActivity(acc, op, data, result) {
+  if (!acc || !['coach', 'reception'].includes(acc.role)) return;
+  const account = db.accounts.find((item) => item.id === acc.id);
+  if (!account) return;
+  const now = new Date().toISOString();
+  const labels = {
+    login: 'تسجيل الدخول',
+    logout: 'تسجيل الخروج',
+    'attendance.set': data.present ? 'تسجيل حضور' : 'تعديل / إلغاء حضور',
+    'attendance.bulk': data.present ? 'تسجيل حضور جماعي' : 'إلغاء حضور جماعي',
+    'client.save': data.id ? 'تعديل بيانات عميل' : 'إضافة عميل',
+    'floorReport.save': 'تسليم قائمة فحص الفلور',
+    'account.changePin': 'تغيير الرقم السري',
+  };
+  if (!labels[op]) return;
+  account.lastActivityAt = now;
+  account.lastActivityLabel = labels[op];
+  if (op === 'attendance.set') {
+    account.lastRegistrationAt = now;
+    account.lastRegistrationLabel = (data.present ? 'تسجيل حضور' : 'إلغاء حضور') +
+      (data.date ? ' · ' + data.date : '');
+  } else if (op === 'attendance.bulk' && result && result.changed > 0) {
+    account.lastRegistrationAt = now;
+    account.lastRegistrationLabel = (data.present ? 'تسجيل حضور جماعي' : 'إلغاء حضور جماعي') +
+      (data.date ? ' · ' + data.date : '');
+  } else if (op === 'client.save' && !data.id) {
+    account.lastRegistrationAt = now;
+    account.lastRegistrationLabel = 'إضافة عميل جديد';
+  } else if (op === 'floorReport.save') {
+    account.lastRegistrationAt = now;
+    account.lastRegistrationLabel = 'تقرير فحص المعدات والنظافة · ' + data.date;
+  }
+  saveDb();
 }
 
 /* ------------------------------------------------------------------ routing */
@@ -860,6 +1090,11 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, stateFor(a.acc));
   }
 
+  if (req.method === 'GET' && seg[1] === 'version') {
+    if (!auth(req)) return sendJson(res, 401, { error: 'انتهت الجلسة' });
+    return sendJson(res, 200, { version: db.version || 1 });
+  }
+
   if (req.method === 'GET' && seg[1] === 'events') return handleEvents(req, res, url);
 
   if (req.method === 'GET' && seg[1] === 'users') {
@@ -908,11 +1143,13 @@ async function handleApi(req, res, url) {
     }
     loginFails.delete('n:' + name);
     const token = issueToken(acc);
+    recordAccountActivity(acc, 'login', {}, {});
     return sendJson(res, 200, { token, me: { id: acc.id, name: acc.name, role: acc.role, refId: acc.refId || '' } });
   }
 
   if (req.method === 'POST' && seg[1] === 'logout') {
     const a = auth(req);
+    if (a) recordAccountActivity(a.acc, 'logout', {}, {});
     return sendJson(res, 200, { ok: true });
   }
 
@@ -923,7 +1160,9 @@ async function handleApi(req, res, url) {
     const fn = ops[body.op];
     if (!fn) return sendJson(res, 400, { error: 'عملية غير معروفة' });
     try {
-      const result = fn(a.acc, body.data || {});
+      const data = body.data || {};
+      const result = fn(a.acc, data);
+      recordAccountActivity(a.acc, body.op, data, result);
       return sendJson(res, 200, Object.assign({ ok: true, version: db.version }, result));
     } catch (e) {
       if (e instanceof HttpError || (e && e.status)) {
@@ -976,6 +1215,7 @@ function lanAddresses() {
 
 (async () => {
 db = await loadDbAsync();
+if (!Array.isArray(db.floorReports)) db.floorReports = [];
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log('  ================================================');

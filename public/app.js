@@ -24,6 +24,12 @@ function esc(s) {
 const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
   'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع'];
+const FLOOR_STATUSES = [
+  { id: 'good', label: 'سليم / تم' },
+  { id: 'cleaning', label: 'يحتاج نظافة' },
+  { id: 'maintenance', label: 'يحتاج صيانة' },
+];
 
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function todayStr() {
@@ -54,9 +60,15 @@ function fmtDayMonth(iso) {
   if (isNaN(d)) return esc(iso);
   return d.getDate() + ' ' + AR_MONTHS[d.getMonth()];
 }
+function dateValue(value) {
+  return `<span class="date-value">${value}</span>`;
+}
 function monthTitle(ym) {
   const p = ym.split('-');
   return AR_MONTHS[Number(p[1]) - 1] + ' ' + p[0];
+}
+function blankFloorItems() {
+  return FLOOR_TASKS.map((task) => ({ task, status: '', note: '' }));
 }
 function shiftMonth(ym, delta) {
   const p = ym.split('-').map(Number);
@@ -90,6 +102,13 @@ const S = {
   statusFilter: 'all',
   calMonth: ymOf(todayStr()),
   mtab: 'captains',
+  activityRole: 'all',
+  floorReports: [],
+  floorLoading: false,
+  floorError: '',
+  floorForm: { date: todayStr(), shiftStart: '', shiftEnd: '', items: blankFloorItems(), photo: '' },
+  floorDirty: false,
+  floorFilters: { scope: 'month', month: ymOf(todayStr()), date: '', search: '', captainId: 'all', shift: 'all' },
   cmpFrom: '',
   cmpTo: '',
   cmpCap: 'all',
@@ -98,6 +117,9 @@ const S = {
   loginName: '',
   lastSync: '',
 };
+
+let clientSearchTimer = null;
+let floorSearchTimer = null;
 
 /* -------------------------------------------------------------------- api */
 async function api(op, data) {
@@ -121,10 +143,47 @@ async function loadState() {
   S.lastSync = nowHM();
 }
 
+async function loadFloorScreen() {
+  if (!S.state || (S.me.role !== 'manager' && S.me.role !== 'coach')) return;
+  S.floorLoading = true;
+  S.floorError = '';
+  if (S.view === 'floor') render();
+  try {
+    const filters = S.me.role === 'manager'
+      ? S.floorFilters
+      : { scope: 'all', date: S.floorForm.date };
+    const result = await api('floorReport.list', filters);
+    S.floorReports = result.reports || [];
+    if (S.me.role === 'manager' && S.floorFilters.shift !== 'all' &&
+        !S.floorReports.some((report) => report.shiftStart + '|' + report.shiftEnd === S.floorFilters.shift)) {
+      S.floorFilters.shift = 'all';
+    }
+    if (S.me.role === 'coach' && !S.floorDirty) {
+      const report = S.floorReports.find((item) =>
+        item.date === S.floorForm.date &&
+        item.shiftStart === S.floorForm.shiftStart &&
+        item.shiftEnd === S.floorForm.shiftEnd
+      );
+      S.floorForm.items = report ? report.items.map((item) => ({ ...item })) : blankFloorItems();
+      S.floorForm.photo = report ? (report.photo || '') : '';
+    }
+  } catch (e) {
+    S.floorError = e.message || 'تعذر تحميل تقارير الفحص';
+    if (S.view === 'floor') toast(S.floorError, 'err');
+  } finally {
+    S.floorLoading = false;
+    if (S.view === 'floor' && !(S.me.role === 'coach' && S.floorDirty)) render();
+  }
+}
+
 async function refresh(silent) {
   try {
     const prev = S.state ? S.state.version : 0;
     await loadState();
+    if (S.view === 'floor') {
+      await loadFloorScreen();
+      return;
+    }
     if (!silent || S.state.version !== prev) render();
   } catch (e) {
     if (!silent) toast(e.message, 'err');
@@ -141,7 +200,7 @@ function connectSSE() {
     sse.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (S.state && msg.version && msg.version !== S.state.version) syncFromServer();
+        if (S.state && msg.version && msg.version !== S.state.version) syncFromServer(msg.version);
       } catch (e) { /* ignore */ }
     };
     sse.onerror = () => { /* يعيد الاتصال تلقائيًا — والفحص الدوري بديل احتياطي */ };
@@ -152,29 +211,44 @@ function disconnectSSE() {
   if (sse) { try { sse.close(); } catch (e) { /* ignore */ } sse = null; }
 }
 
-async function syncFromServer() {
+async function syncFromServer(knownVersion) {
   if (!S.token || !S.state) return;
   if (document.querySelector('.modal-back')) return;
   try {
-    const r = await fetch('/api/state', { headers: { Authorization: 'Bearer ' + S.token } });
-    if (!r.ok) return;
-    const fresh = await r.json();
-    if (fresh.version !== S.state.version) {
-      S.state = fresh;
-      S.me = fresh.me;
-      S.lastSync = nowHM();
-      if (!typingInField() && !document.querySelector('.modal-back')) render();
-    } else {
-      S.lastSync = nowHM();
-      const el = document.getElementById('syncTxt');
-      if (el) el.textContent = S.lastSync;
+    const headers = { Authorization: 'Bearer ' + S.token };
+    let version = knownVersion;
+    if (typeof version !== 'number') {
+      const versionResponse = await fetch('/api/version', { headers });
+      if (!versionResponse.ok) return;
+      version = (await versionResponse.json()).version;
     }
+    if (version !== S.state.version) {
+      const stateResponse = await fetch('/api/state', { headers });
+      if (!stateResponse.ok) return;
+      const fresh = await stateResponse.json();
+      if (fresh.version !== S.state.version) {
+        S.state = fresh;
+        S.me = fresh.me;
+        S.lastSync = nowHM();
+        if (S.view === 'floor') {
+          await loadFloorScreen();
+          return;
+        }
+        if (!typingInField() && !document.querySelector('.modal-back')) render();
+      }
+    }
+    S.lastSync = nowHM();
+    const el = document.getElementById('syncTxt');
+    if (el) el.textContent = S.lastSync;
   } catch (e) { /* offline */ }
 }
 
 async function loadUsers() {
   const r = await fetch('/api/users');
-  S.users = await r.json();
+  if (!r.ok) throw new Error('تعذر تحميل حسابات الدخول');
+  const users = await r.json();
+  if (!Array.isArray(users)) throw new Error('استجابة حسابات الدخول غير صالحة');
+  S.users = users;
 }
 
 async function loadPublicClients() {
@@ -292,8 +366,8 @@ function renderPublicClient() {
           <div class="card-title">بيانات الاشتراك</div>
           <div class="kv"><span class="k">الكابتن</span><span class="v">${esc(c.captainName || '—')}</span></div>
           <div class="kv"><span class="k">الكود / الرقم</span><span class="v">${esc(c.code || '—')}</span></div>
-          <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${esc(c.subStart ? fmtShort(c.subStart) : '—')}</span></div>
-          <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${esc(c.subEnd ? fmtShort(c.subEnd) : '—')}</span></div>
+          <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${c.subStart ? dateValue(fmtShort(c.subStart)) : '—'}</span></div>
+          <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${c.subEnd ? dateValue(fmtShort(c.subEnd)) : '—'}</span></div>
           <div class="kv"><span class="k">الحالة</span><span class="v">${c.active ? (c.subEnd && c.subEnd < todayStr() ? 'منتهي' : 'نشط') : 'ملغي'}</span></div>
           ${c.sessions ? `<div class="bar" style="margin-top:14px"><i class="${c.remaining === 0 ? 'over' : progress > 85 ? 'warn' : ''}" style="width:${progress}%"></i></div>` : ''}
         </div>
@@ -418,6 +492,11 @@ async function doLogout(silent) {
   S.me = null;
   disconnectSSE();
   localStorage.removeItem('pt_token');
+  try {
+    await loadUsers();
+  } catch (e) {
+    toast(e.message || 'تعذر تحديث حسابات الدخول', 'err');
+  }
   render();
 }
 
@@ -459,7 +538,7 @@ function filteredClients() {
     if (c.active === false) return false;
     if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
     if (q) {
-      const hay = (c.name + ' ' + (c.code || '')).toLowerCase();
+      const hay = (c.name + ' ' + (c.code || '') + ' ' + (c.phone || '')).toLowerCase();
       if (hay.indexOf(q) < 0) return false;
     }
     if (S.statusFilter === 'in' && isExpired(c)) return false;
@@ -475,6 +554,8 @@ function filteredClients() {
 const VIEWS = {
   home: { label: 'الحضور', ico: '✓' },
   clients: { label: 'العملاء', ico: '👥' },
+  rotation: { label: 'روتيشن العملاء', ico: '↻', rotation: true },
+  floor: { label: 'مهام الفلور', ico: '🧰', floor: true },
   compare: { label: 'المقارنة', ico: '⚖', mgr: true },
   manage: { label: 'الإدارة', ico: '⚙', mgr: true },
   me: { label: 'حسابي', ico: '👤' },
@@ -485,6 +566,7 @@ function go(view, params) {
   S.params = params || {};
   if (view === 'clients') S.q = '';
   render();
+  if (view === 'floor') loadFloorScreen();
   window.scrollTo(0, 0);
 }
 
@@ -499,6 +581,8 @@ function render() {
 
   const nav = Object.keys(VIEWS)
     .filter((k) => !VIEWS[k].mgr || S.me.role === 'manager')
+    .filter((k) => !VIEWS[k].rotation || S.me.role === 'manager' || S.me.role === 'coach')
+    .filter((k) => !VIEWS[k].floor || S.me.role === 'coach' || S.me.role === 'manager')
     .map((k) => {
       const active = S.view === k || (k === 'clients' && S.view === 'client');
       return `
@@ -521,7 +605,7 @@ function render() {
       <nav class="bottom-nav">${nav}</nav>
       <main class="main">${viewHtml()}</main>
     </div>
-    ${S.view === 'clients' ? fabHtml() : ''}
+    ${S.view === 'clients' && S.me.role !== 'coach' ? fabHtml() : ''}
   `;
 
   if (focusId) {
@@ -544,7 +628,9 @@ function viewHtml() {
   switch (S.view) {
     case 'home': return homeHtml();
     case 'clients': return clientsHtml();
+    case 'rotation': return rotationHtml();
     case 'client': return clientHtml();
+    case 'floor': return S.me.role === 'coach' || S.me.role === 'manager' ? floorHtml() : homeHtml();
     case 'compare': return S.me.role === 'manager' ? compareHtml() : homeHtml();
     case 'manage': return S.me.role === 'manager' ? manageHtml() : homeHtml();
     case 'me': return meHtml();
@@ -574,7 +660,7 @@ function homeHtml() {
 
   return `
     <div class="toolbar">
-      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود..." value="${esc(S.q)}"></div>
+      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود أو الهاتف..." value="${esc(S.q)}"></div>
       ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
     </div>
 
@@ -590,7 +676,7 @@ function homeHtml() {
 
     <div class="stats">
       <div class="stat"><div class="n">${list.length}</div><div class="l">إجمالي العملاء</div></div>
-      <div class="stat green"><div class="n">${here}</div><div class="l">حضروا ${fmtDayMonth(S.date)}</div></div>
+      <div class="stat green"><div class="n">${here}</div><div class="l">حضروا ${dateValue(fmtDayMonth(S.date))}</div></div>
       <div class="stat red"><div class="n">${list.length - here}</div><div class="l">لم يحضروا</div></div>
     </div>
 
@@ -627,7 +713,7 @@ function rowHtml(c) {
           ${c.sessions ? `<span class="badge gray">${att}/${total} جلسة</span>` : ''}
           ${S.me.role === 'manager' && due > 0 ? `<span class="badge amber">مستحق ${money(due)}</span>` : ''}
         </div>
-        <div class="row-sub">${esc(captainName(c.captainId))}${c.subEnd ? ' · ينتهي ' + fmtShort(c.subEnd) : ''}</div>
+        <div class="row-sub">${esc(captainName(c.captainId))}${c.phone ? ' · هاتف ' + esc(c.phone) : ''}${c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}</div>
         ${total ? `<div class="bar"><i class="${barClass}" style="width:${pct}%"></i></div>` : ''}
       </div>
       <button class="att-btn ${marked ? (side === 'coach' ? 'on-coach' : 'on-rec') : ''}"
@@ -643,7 +729,7 @@ function clientsHtml() {
     if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
     if (S.statusFilter === 'out' && c.active === false) return false;
     if (!q) return true;
-    return (c.name + ' ' + (c.code || '')).toLowerCase().indexOf(q) >= 0;
+    return (c.name + ' ' + (c.code || '') + ' ' + (c.phone || '')).toLowerCase().indexOf(q) >= 0;
   });
 
   const capOptions = ['<option value="all">كل الكباتن</option>']
@@ -656,9 +742,12 @@ function clientsHtml() {
 
   return `
     <div class="toolbar">
-      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود..." value="${esc(S.q)}"></div>
+      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود أو الهاتف..." value="${esc(S.q)}"></div>
       ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
     </div>
+
+    ${S.me.role === 'manager' && list.filter((client) => !client.phone).length
+      ? `<div class="note phone-backfill-note">${list.filter((client) => !client.phone).length} عميل بلا رقم هاتف. حدّث بياناتهم من زر التعديل لإكمال الأرقام المتاحة.</div>` : ''}
 
     ${totalDue > 0 ? `<div class="stats" style="grid-template-columns:1fr 1fr">
       <div class="stat"><div class="n">${list.length}</div><div class="l">عدد العملاء</div></div>
@@ -687,8 +776,9 @@ function clientCardHtml(c) {
         </div>
         <div class="row-sub">
           ${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}
-          ${c.subStart ? ' · اشترك ' + fmtShort(c.subStart) : ''}
-          ${c.subEnd ? ' · ينتهي ' + fmtShort(c.subEnd) : ''}
+          ${c.phone ? ' · هاتف ' + esc(c.phone) : ''}
+          ${c.subStart ? ' · اشترك ' + dateValue(fmtShort(c.subStart)) : ''}
+          ${c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}
         </div>
         ${total ? `<div class="bar"><i class="${att > total ? 'over' : att / total > 0.85 ? 'warn' : ''}" style="width:${pct}%"></i></div>` : ''}
         <div class="row-sub" style="margin-top:4px">
@@ -722,8 +812,8 @@ function clientHtml() {
       <div class="dh-name">${esc(c.name)}</div>
       <div class="dh-sub">${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}</div>
       <div class="dh-tags">
-        ${c.subStart ? `<span class="badge">اشترك ${fmtShort(c.subStart)}</span>` : ''}
-        ${c.subEnd ? `<span class="badge">ينتهي ${fmtShort(c.subEnd)}</span>` : ''}
+        ${c.subStart ? `<span class="badge">اشترك ${dateValue(fmtShort(c.subStart))}</span>` : ''}
+        ${c.subEnd ? `<span class="badge">ينتهي ${dateValue(fmtShort(c.subEnd))}</span>` : ''}
         ${isExpired(c) ? '<span class="badge" style="background:#fecaca;color:#b91c1c">منتهي الصلاحية</span>' : ''}
         ${c.active === false ? '<span class="badge" style="background:#e2e8f0;color:#475569">ملغي</span>' : ''}
       </div>
@@ -740,8 +830,9 @@ function clientHtml() {
       <div class="card-title">الاشتراك والجلسات <span class="spacer"></span>
         ${canEditInfo ? `<button class="btn xs outline" data-act="edit-client" data-id="${c.id}">تعديل</button>` : ''}
       </div>
-      <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${fmtDate(c.subStart)}</span></div>
-      <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${fmtDate(c.subEnd)}</span></div>
+      <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${dateValue(fmtDate(c.subStart))}</span></div>
+      <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${dateValue(fmtDate(c.subEnd))}</span></div>
+      <div class="kv"><span class="k">رقم الهاتف</span><span class="v" dir="ltr">${c.phone ? esc(c.phone) : 'غير مسجل'}</span></div>
       <div class="kv"><span class="k">عدد الجلسات</span><span class="v">${total || '—'}</span></div>
       ${S.me.role === 'manager' ? `<div class="kv"><span class="k">حضور الكابتن</span><span class="v">${coachCount(c)}</span></div>
       <div class="kv"><span class="k">حضور الريسيبشن</span><span class="v">${recCount(c)}</span></div>` : ''}
@@ -814,11 +905,11 @@ function attendanceChipsHtml(c) {
   });
 
   return Object.keys(groups).sort().reverse().map((k) => `
-    <div class="section-label">${monthTitle(k)}</div>
+    <div class="section-label">${dateValue(esc(monthTitle(k)))}</div>
     <div class="chips">
       ${groups[k].map((x) => `
         <span class="chip ${x.s === 'c' ? 'c' : 'r'}">
-          ${fmtDayMonth(x.d)}
+          ${dateValue(fmtDayMonth(x.d))}
           <button data-act="del-att" data-id="${c.id}" data-date="${x.d}" data-side="${x.s === 'c' ? 'coach' : 'reception'}" title="حذف">×</button>
         </span>`).join('')}
     </div>`).join('');
@@ -863,7 +954,7 @@ function calendarHtml(c) {
     <div class="cal">
       <div class="cal-head">
         <button data-act="cal-prev">‹</button>
-        <span class="m">${monthTitle(ym)}</span>
+        <span class="m">${dateValue(esc(monthTitle(ym)))}</span>
         <button data-act="cal-next">›</button>
       </div>
       <div class="cal-grid">${dow}${cells}</div>
@@ -876,8 +967,10 @@ function compareRows() {
   return clients().map((c) => {
     const a = (c.attCoach || []).filter((d) => (!from || d >= from) && (!to || d <= to));
     const b = (c.attRec || []).filter((d) => (!from || d >= from) && (!to || d <= to));
-    const missRec = a.filter((d) => !b.includes(d));
-    const missCoach = b.filter((d) => !a.includes(d));
+    const aSet = new Set(a);
+    const bSet = new Set(b);
+    const missRec = a.filter((d) => !bSet.has(d));
+    const missCoach = b.filter((d) => !aSet.has(d));
     const status = missRec.length && missCoach.length ? 'اختلاف'
       : missRec.length ? 'ريسيبشن مقصّر'
       : missCoach.length ? 'كابتن مقصّر' : 'متطابق';
@@ -935,15 +1028,15 @@ function compareHtml() {
         <div><div class="n">${r.c.sessions || '—'}</div><div class="l">الجلسات</div></div>
       </div>
       ${r.missRec.length || r.missCoach.length ? `<div class="miss">
-        ${r.missRec.length ? `<div class="m-row"><span class="tag" style="color:var(--danger)">ناقص عند الريسيبشن:</span><span>${r.missRec.map(fmtDayMonth).join('، ')}</span></div>` : ''}
-        ${r.missCoach.length ? `<div class="m-row"><span class="tag" style="color:var(--coach)">ناقص عند الكابتن:</span><span>${r.missCoach.map(fmtDayMonth).join('، ')}</span></div>` : ''}
+        ${r.missRec.length ? `<div class="m-row"><span class="tag" style="color:var(--danger)">ناقص عند الريسيبشن:</span><span>${r.missRec.map((date) => dateValue(fmtDayMonth(date))).join('، ')}</span></div>` : ''}
+        ${r.missCoach.length ? `<div class="m-row"><span class="tag" style="color:var(--coach)">ناقص عند الكابتن:</span><span>${r.missCoach.map((date) => dateValue(fmtDayMonth(date))).join('، ')}</span></div>` : ''}
       </div>` : ''}
     </div>`).join('');
 
   return `
     <div class="card" style="background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#fff">
       <div style="font-size:17px;font-weight:800">⚖ تقرير المقارنة بين الجهتين</div>
-      <div style="opacity:.9;font-size:13px;margin-top:4px">من ${fmtShort(S.cmpFrom)} إلى ${fmtShort(S.cmpTo)}</div>
+      <div style="opacity:.9;font-size:13px;margin-top:4px">من ${dateValue(fmtShort(S.cmpFrom))} إلى ${dateValue(fmtShort(S.cmpTo))}</div>
     </div>
 
     <div class="stats" style="grid-template-columns:1fr 1fr">
@@ -985,11 +1078,320 @@ function compareHtml() {
     ${!rows.length ? `<div class="empty"><div class="big">⚖</div>لا توجد نتائج في هذه الفترة</div>` : ''}`;
 }
 
+function floorTimeLabel(value) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value || '');
+  if (!match) return '';
+  const hour = Number(match[1]);
+  return (hour % 12 || 12) + ':' + match[2] + (hour < 12 ? ' صباحًا' : ' مساءً');
+}
+
+function floorTimeOptions(value) {
+  let options = '<option value="">اختر الوقت</option>';
+  for (let minutes = 0; minutes < 1440; minutes += 30) {
+    const time = pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60);
+    options += `<option value="${time}" ${value === time ? 'selected' : ''}>${floorTimeLabel(time)}</option>`;
+  }
+  return options;
+}
+
+function captureFloorForm() {
+  const form = document.getElementById('floorReportForm');
+  if (!form) return S.floorForm;
+  S.floorForm.date = form.querySelector('#floorDate').value;
+  S.floorForm.shiftStart = form.querySelector('#floorShiftStart').value;
+  S.floorForm.shiftEnd = form.querySelector('#floorShiftEnd').value;
+  S.floorForm.items = FLOOR_TASKS.map((task, index) => {
+    const selected = form.querySelector(`[name="floor-status-${index}"]:checked`);
+    const note = form.querySelector(`[data-floor-note="${index}"]`);
+    return { task, status: selected ? selected.value : '', note: note ? note.value.trim() : '' };
+  });
+  return S.floorForm;
+}
+
+function compressFloorPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذرت قراءة الصورة من الجهاز'));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error('تعذر فتح الصورة المختارة'));
+      image.onload = () => {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        if (!context) { reject(new Error('تعذر تجهيز الصورة في هذا المتصفح')); return; }
+        try {
+          for (const [maxSide, quality] of [[1280, 0.74], [1024, 0.64], [800, 0.54]]) {
+            const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const photo = canvas.toDataURL('image/jpeg', quality);
+            if (photo.length <= 850000) { resolve(photo); return; }
+          }
+          reject(new Error('تعذر ضغط الصورة إلى الحجم المطلوب؛ اختر صورة أصغر'));
+        } catch (error) {
+          reject(new Error('تعذر ضغط الصورة؛ جرّب صورة أخرى'));
+        }
+      };
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function selectFloorFormReport() {
+  const form = document.getElementById('floorReportForm');
+  if (!form) return;
+  const date = form.querySelector('#floorDate').value;
+  const shiftStart = form.querySelector('#floorShiftStart').value;
+  const shiftEnd = form.querySelector('#floorShiftEnd').value;
+  if (S.floorDirty && !confirm('لديك تغييرات غير محفوظة. هل تريد تجاهلها واختيار شيفت آخر؟')) {
+    render();
+    return;
+  }
+  const report = S.floorReports.find((item) =>
+    item.date === date && item.shiftStart === shiftStart && item.shiftEnd === shiftEnd
+  );
+  S.floorForm = {
+    date, shiftStart, shiftEnd,
+    items: report ? report.items.map((item) => ({ ...item })) : blankFloorItems(),
+    photo: report ? (report.photo || '') : '',
+  };
+  S.floorDirty = false;
+  render();
+}
+
+function localDateTime(value) {
+  if (!value) return 'لا يوجد تسجيل';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const isoDate = date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  const hour = date.getHours();
+  return dateValue(fmtShort(isoDate)) + ' · ' + (hour % 12 || 12) + ':' + pad(date.getMinutes()) +
+    (hour < 12 ? ' صباحًا' : ' مساءً');
+}
+
+function floorPhotoHtml(photo, alt) {
+  if (typeof photo !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)) return '';
+  return `<div class="floor-report-photo"><img src="${esc(photo)}" alt="${esc(alt)}"></div>`;
+}
+
+function floorReportCardHtml(report) {
+  const counts = { good: 0, cleaning: 0, maintenance: 0 };
+  (report.items || []).forEach((item) => { if (counts[item.status] !== undefined) counts[item.status]++; });
+  const issues = (report.items || []).filter((item) => item.status !== 'good').map((item) => {
+    const status = FLOOR_STATUSES.find((entry) => entry.id === item.status);
+    return `<li><b>${esc(item.task)}</b>: ${status ? status.label : ''}${item.note ? ' — ' + esc(item.note) : ''}</li>`;
+  }).join('');
+  return `
+    <article class="floor-report-card">
+      <div class="floor-report-head">
+        <div>
+          <strong>${esc(report.captainName || captainName(report.captainId))}</strong>
+          <div class="muted small">${dateValue(fmtDate(report.date))} · الشيفت من ${floorTimeLabel(report.shiftStart)} إلى ${floorTimeLabel(report.shiftEnd)}</div>
+        </div>
+        <span class="badge">${report.items ? report.items.length : 0} / ${FLOOR_TASKS.length} مهام</span>
+      </div>
+      <div class="floor-counts">
+        <span class="badge green">سليم: ${counts.good}</span>
+        <span class="badge amber">نظافة: ${counts.cleaning}</span>
+        <span class="badge red">صيانة: ${counts.maintenance}</span>
+      </div>
+      ${issues ? `<details class="floor-issues"><summary>عرض الملاحظات (${counts.cleaning + counts.maintenance})</summary><ul>${issues}</ul></details>` :
+        '<div class="muted small" style="margin-top:10px">جميع البنود سليمة ولا توجد ملاحظات.</div>'}
+      ${floorPhotoHtml(report.photo, 'صورة مرفقة بتقرير ' + (report.captainName || 'الكابتن'))}
+      <div class="muted small" style="margin-top:8px">آخر حفظ: ${localDateTime(report.updatedAt)}</div>
+    </article>`;
+}
+
+function floorCoachHtml() {
+  const form = S.floorForm;
+  const rows = FLOOR_TASKS.map((task, index) => {
+    const item = form.items[index] || { status: '', note: '' };
+    const options = FLOOR_STATUSES.map((status) => `
+      <label class="floor-status-option ${status.id}">
+        <input type="radio" name="floor-status-${index}" value="${status.id}" ${item.status === status.id ? 'checked' : ''}>
+        <span>${status.label}</span>
+      </label>`).join('');
+    return `
+      <div class="floor-task">
+        <div class="floor-task-name"><span>${index + 1}</span><b>${task}</b></div>
+        <div class="floor-status-options">${options}</div>
+        <textarea data-floor-note="${index}" rows="1" maxlength="300" placeholder="ملاحظة أو وصف المشكلة">${esc(item.note)}</textarea>
+      </div>`;
+  }).join('');
+  return `
+    <div class="card floor-panel">
+      <div class="card-title">قائمة فحص الفلور اليومية</div>
+      <div class="note" style="margin-bottom:13px">سجّل حالة المعدات والنظافة والصيانة لكل بند. التقرير خاص بحسابك ويظهر للإدارة فقط.</div>
+      ${S.floorError ? `<div class="badge red" style="margin-bottom:12px">${esc(S.floorError)}</div>` : ''}
+      <form id="floorReportForm">
+        <div class="grid2 floor-fields">
+          <div class="field"><label for="floorDate">التاريخ</label><input id="floorDate" type="date" value="${esc(form.date)}" required></div>
+          <div class="field"><label for="floorShiftStart">بداية الشيفت</label><select id="floorShiftStart" required>${floorTimeOptions(form.shiftStart)}</select></div>
+          <div class="field"><label for="floorShiftEnd">نهاية الشيفت</label><select id="floorShiftEnd" required>${floorTimeOptions(form.shiftEnd)}</select></div>
+        </div>
+        <div class="floor-task-list">${rows}</div>
+        <div class="field floor-camera">
+          <label for="floorPhoto">صورة توثيق للتقرير (اختياري)</label>
+          <input id="floorPhoto" type="file" accept="image/*" capture="environment">
+          <div class="hint">على الهاتف يمكنك التقاط صورة بالكاميرا الخلفية. سيتم ضغط الصورة قبل إرسالها.</div>
+          ${form.photo ? `<div class="floor-photo-preview"><img src="${form.photo}" alt="معاينة صورة التقرير"><button type="button" class="btn xs danger" data-act="floor-remove-photo">إزالة الصورة</button></div>` : ''}
+        </div>
+        <button id="floorSaveButton" class="btn" type="submit" ${S.floorLoading ? 'disabled' : ''}>حفظ تقرير الشيفت</button>
+      </form>
+      ${S.floorLoading ? '<div class="muted small" style="margin-top:10px">جارٍ تحميل تقارير هذا اليوم...</div>' : ''}
+      <div class="note" style="margin-top:12px">يمكنك تحديث تقريرك لنفس التاريخ والشيفت؛ سيُعرض آخر حفظ للإدارة.</div>
+    </div>`;
+}
+
+function floorManagerHtml() {
+  const filters = S.floorFilters;
+  const shifts = [...new Set(S.floorReports.map((report) => report.shiftStart + '|' + report.shiftEnd))];
+  const reports = S.floorReports.filter((report) => {
+    if (filters.captainId !== 'all' && report.captainId !== filters.captainId) return false;
+    if (filters.shift !== 'all' && (report.shiftStart + '|' + report.shiftEnd) !== filters.shift) return false;
+    const term = filters.search.trim().toLowerCase();
+    if (term) {
+      const itemText = (report.items || []).map((item) => (item.task || '') + ' ' + (item.note || '')).join(' ');
+      const haystack = [report.captainName, report.date, report.shiftStart, report.shiftEnd, itemText].join(' ').toLowerCase();
+      if (haystack.indexOf(term) < 0) return false;
+    }
+    return true;
+  });
+  const captainOptions = ['<option value="all">كل الكباتن</option>']
+    .concat(captains().map((captain) =>
+      `<option value="${esc(captain.id)}" ${filters.captainId === captain.id ? 'selected' : ''}>${esc(captain.name)}</option>`
+    )).join('');
+  const shiftOptions = ['<option value="all">كل الشيفتات</option>']
+    .concat(shifts.map((key) => {
+      const parts = key.split('|');
+      return `<option value="${esc(key)}" ${filters.shift === key ? 'selected' : ''}>${floorTimeLabel(parts[0])} - ${floorTimeLabel(parts[1])}</option>`;
+    })).join('');
+  const flagged = reports.reduce((sum, report) =>
+    sum + (report.items || []).filter((item) => item.status === 'cleaning' || item.status === 'maintenance').length, 0);
+  return `
+    <div class="card floor-panel">
+      <div class="card-title">تقارير فحص الفلور · للإدارة</div>
+      <div class="grid2 floor-filters">
+        <div class="field"><label for="floorScope">نطاق البحث</label>
+          <select id="floorScope"><option value="month" ${filters.scope === 'month' ? 'selected' : ''}>الشهر المحدد</option><option value="all" ${filters.scope === 'all' ? 'selected' : ''}>كل الأشهر</option></select>
+        </div>
+        <div class="field"><label for="floorMonth">الشهر</label><input id="floorMonth" type="month" value="${esc(filters.month)}" ${filters.scope === 'all' ? 'disabled' : ''}></div>
+        <div class="field"><label for="floorReportDate">يوم محدد (اختياري)</label><input id="floorReportDate" type="date" value="${esc(filters.date)}"></div>
+        <div class="field"><label for="floorSearch">بحث في التقارير</label><input id="floorSearch" type="search" value="${esc(filters.search)}" placeholder="كابتن أو مهمة أو ملاحظة"></div>
+        <div class="field"><label for="floorCaptainFilter">الكابتن</label><select id="floorCaptainFilter">${captainOptions}</select></div>
+        <div class="field"><label for="floorShiftFilter">الشيفت</label><select id="floorShiftFilter">${shiftOptions}</select></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="n">${reports.length}</div><div class="l">التقارير في الفترة</div></div>
+        <div class="stat amber"><div class="n">${flagged}</div><div class="l">بنود تحتاج متابعة</div></div>
+        <div class="stat"><div class="n">${new Set(reports.map((report) => report.captainId)).size}</div><div class="l">كباتن سجلوا</div></div>
+      </div>
+      ${S.floorLoading ? '<div class="empty"><span class="spin"></span><br>جارٍ تحميل التقارير...</div>' : ''}
+      ${S.floorError ? `<div class="note" style="margin-bottom:12px">${esc(S.floorError)}</div>` : ''}
+      <div class="floor-report-list">
+        ${reports.map(floorReportCardHtml).join('') || (!S.floorLoading ? '<div class="empty">لا توجد تقارير في الفترة المحددة</div>' : '')}
+      </div>
+    </div>`;
+}
+
+function floorHtml() {
+  return S.me.role === 'manager' ? floorManagerHtml() : floorCoachHtml();
+}
+
+function activityHtml() {
+  const accounts = (S.state.accounts || [])
+    .filter((account) => account.role === 'coach' || account.role === 'reception')
+    .filter((account) => S.activityRole === 'all' || account.role === S.activityRole)
+    .sort((a, b) => (b.lastActivityAt || '').localeCompare(a.lastActivityAt || ''));
+  const rows = accounts.map((account) => `
+    <div class="activity-row">
+      <div class="activity-user">${esc(account.name)}<span class="badge ${account.role === 'coach' ? 'blue' : 'green'}">${roleLabel(account.role)}</span></div>
+      <div><small>آخر نشاط</small><strong>${esc(account.lastActivityLabel || 'لم يسجل نشاطًا بعد')}</strong><span>${localDateTime(account.lastActivityAt)}</span></div>
+      <div><small>آخر تسجيل</small><strong>${esc(account.lastRegistrationLabel || 'لا يوجد تسجيل بعد')}</strong><span>${localDateTime(account.lastRegistrationAt)}</span></div>
+    </div>`).join('');
+  return `
+    <div class="card">
+      <div class="row-actions" style="align-items:center;margin-bottom:12px">
+        <div style="flex:1"><div class="card-title" style="margin:0">آخر نشاط وتسجيل</div><div class="muted small">للكباتن وموظفي الريسيبشن</div></div>
+        <select id="activityRoleFilter" class="chip-select">
+          <option value="all" ${S.activityRole === 'all' ? 'selected' : ''}>الكل</option>
+          <option value="coach" ${S.activityRole === 'coach' ? 'selected' : ''}>الكباتن</option>
+          <option value="reception" ${S.activityRole === 'reception' ? 'selected' : ''}>الريسيبشن</option>
+        </select>
+      </div>
+      ${rows || '<div class="empty">لا توجد حسابات كباتن أو ريسيبشن</div>'}
+    </div>`;
+}
+
+function rotationHtml() {
+  const isManager = S.me.role === 'manager';
+  const rows = (S.state.rotation || []).map((captain, index) => {
+    const included = captain.included && captain.active;
+    return `
+    <div class="rotation-row" data-id="${esc(captain.id)}">
+      <div class="rotation-summary">
+        <div class="rotation-name"><span class="rotation-position">${index + 1}</span>${esc(captain.name)}
+          ${captain.active ? '' : '<span class="badge gray">الحساب موقوف</span>'}
+        </div>
+        <div class="mr-sub">${captain.monthlyCount !== undefined
+          ? `الموزع هذا الشهر: ${captain.monthlyCount}${captain.monthlyQuota ? ' / ' + captain.monthlyQuota : ' · دون حصة محددة'}`
+          : included ? 'ضمن قائمة التوزيع' : 'مستبعد من التوزيع'}</div>
+      </div>
+      ${isManager ? `
+        <label class="rotation-toggle"><input type="checkbox" data-rotation-included ${included ? 'checked' : ''} ${captain.active ? '' : 'disabled'}> ضمن التوزيع</label>
+        <label class="rotation-quota"><span>الحصة الشهرية</span><input type="number" min="0" max="5000" step="1" value="${captain.monthlyQuota || 0}" data-rotation-quota></label>
+        <div class="rotation-order">
+          <button class="btn xs outline" type="button" data-rotation-move="up" aria-label="تقديم الكابتن" ${index === 0 ? 'disabled' : ''}>↑</button>
+          <button class="btn xs outline" type="button" data-rotation-move="down" aria-label="تأخير الكابتن" ${index === S.state.rotation.length - 1 ? 'disabled' : ''}>↓</button>
+        </div>` : `<span class="badge ${included ? 'green' : 'gray'}">${included ? 'ضمن التوزيع' : 'مستبعد'}</span>`}
+    </div>`;
+  }).join('');
+  const myRotation = (S.state.rotation || []).find((captain) => captain.id === S.me.refId);
+  const assignedClients = clients()
+    .filter((client) => client.active !== false && (isManager || client.captainId === S.me.refId))
+    .sort((a, b) => String(b.distributedAt || b.createdAt || '').localeCompare(String(a.distributedAt || a.createdAt || '')));
+  const clientRows = assignedClients.map((client) => `
+    <div class="rotation-client-row">
+      <div class="rotation-client-info">
+        <strong>${esc(client.name)}</strong>
+        <span>${esc(client.phone || 'لا يوجد رقم هاتف')} · ${esc(captainName(client.captainId))}</span>
+        <small>تاريخ التوزيع: ${client.distributedAt || client.createdAt ? dateValue(fmtShort(client.distributedAt || client.createdAt)) : 'غير محدد'}</small>
+      </div>
+      <div class="rotation-client-actions">
+        <button class="btn xs outline" type="button" data-act="open-client" data-id="${esc(client.id)}">عرض</button>
+        ${isManager ? `<button class="btn xs outline" type="button" data-act="edit-client" data-id="${esc(client.id)}">تعديل</button>
+        <button class="btn xs danger" type="button" data-act="del-client" data-id="${esc(client.id)}">حذف</button>` : ''}
+      </div>
+    </div>`).join('');
+  return `
+    <section class="card rotation-panel">
+      <div class="card-title">قائمة روتيشن العملاء الجدد</div>
+      <div class="note">${isManager
+        ? 'رتّب الكباتن، حدّد المشاركين والحصة الشهرية. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا.'
+        : 'هذه القائمة للعرض فقط. تعديل الترتيب والحصص متاح للمدير.'}</div>
+      ${!isManager && myRotation ? `<div class="rotation-own-count">توزيعك هذا الشهر: <strong>${myRotation.monthlyCount || 0}</strong>${myRotation.monthlyQuota ? ` من ${myRotation.monthlyQuota}` : ' عميل'}</div>` : ''}
+      <div class="rotation-list">${rows || '<div class="empty">لا يوجد كباتن في القائمة</div>'}</div>
+      <div class="card-title rotation-clients-title">العملاء الموزعون <span class="badge">${assignedClients.length}</span></div>
+      ${isManager && clients().some((client) => !client.phone)
+        ? `<div class="note phone-backfill-note">${clients().filter((client) => !client.phone).length} عميل بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بيانات العميل.</div>` : ''}
+      <div class="rotation-clients">${clientRows || '<div class="empty">لا يوجد عملاء موزعون</div>'}</div>
+      ${isManager ? `
+        <div class="rotation-actions">
+          <button class="btn sm outline" type="button" data-act="rotation-add-client">＋ إضافة عميل</button>
+          <button class="btn sm outline" type="button" data-act="rotation-add">＋ إضافة كابتن</button>
+          <button class="btn sm" type="button" data-act="rotation-save">حفظ قائمة الروتيشن</button>
+        </div>` : ''}
+    </section>`;
+}
+
 /* --------------------------------------------------------------- manage */
 function manageHtml() {
   const tabs = [
     ['captains', 'الكباتن'],
     ['reception', 'الريسيبشن'],
+    ['activity', 'النشاط والتسجيل'],
     ['accounts', 'الحسابات'],
     ['settings', 'الإعدادات'],
     ['data', 'النسخ والتصدير'],
@@ -998,6 +1400,7 @@ function manageHtml() {
   let body = '';
   if (S.mtab === 'captains') body = captainsMgrHtml();
   else if (S.mtab === 'reception') body = receptionMgrHtml();
+  else if (S.mtab === 'activity') body = activityHtml();
   else if (S.mtab === 'accounts') body = accountsMgrHtml();
   else if (S.mtab === 'settings') body = settingsMgrHtml();
   else body = dataMgrHtml();
@@ -1010,14 +1413,19 @@ function manageHtml() {
 }
 
 function captainsMgrHtml() {
+  const month = ymOf(todayStr());
   const rows = captains().map((c) => {
     const n = clients().filter((x) => x.captainId === c.id).length;
+    const monthlyCount = clients().filter((x) =>
+      x.captainId === c.id && ymOf(x.createdAt || '') === month
+    ).length;
     const acc = (S.state.accounts || []).find((a) => a.refId === c.id && a.role === 'coach');
     return `
       <div class="manage-row">
         <div class="mr-main">
           <div class="mr-name">${esc(c.name)} ${c.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
-          <div class="mr-sub">${n} عميل · ${acc ? 'دخول: ' + esc(acc.name) + ' (رقم سري ****)' : 'بدون حساب دخول'}</div>
+          <div class="mr-sub">إجمالي العملاء: ${n} · الموزع هذا الشهر: ${monthlyCount}${c.monthlyQuota ? ' / ' + c.monthlyQuota : ''}</div>
+          <div class="mr-sub">${acc ? 'دخول: ' + esc(acc.name) + ' (رقم سري ****)' : 'بدون حساب دخول'}</div>
         </div>
         <button class="btn xs outline" data-act="edit-captain" data-id="${c.id}">تعديل</button>
         <button class="btn xs danger" data-act="del-captain" data-id="${c.id}">حذف</button>
@@ -1119,7 +1527,7 @@ function dataMgrHtml() {
         <button class="btn sm outline" data-act="export" data-what="compare">تقرير المقارنة</button>
         <button class="btn sm outline" data-act="export" data-what="attendance">سجل الحضور</button>
       </div>
-      <div class="note" style="margin-top:10px">الفترة: ${from ? fmtShort(from) : 'الكل'} → ${to ? fmtShort(to) : 'الكل'} (تُعدّل من شاشة المقارنة)</div>
+      <div class="note" style="margin-top:10px">الفترة: ${from ? dateValue(fmtShort(from)) : 'الكل'} → ${to ? dateValue(fmtShort(to)) : 'الكل'} (تُعدّل من شاشة المقارنة)</div>
     </div>
 
     <div class="card">
@@ -1183,17 +1591,20 @@ function wireInputs() {
   if (q) {
     q.addEventListener('input', () => {
       S.q = q.value;
-      const list = document.getElementById('list');
-      if (list) {
+      if (clientSearchTimer) clearTimeout(clientSearchTimer);
+      clientSearchTimer = setTimeout(() => {
+        clientSearchTimer = null;
+        const list = document.getElementById('list');
+        if (!list) return;
         if (S.view === 'home') list.innerHTML = filteredClients().map(rowHtml).join('') ||
           `<div class="empty"><div class="big">🔍</div>لا يوجد عملاء مطابقون</div>`;
         else list.innerHTML = clients().filter((c) => {
-          const t = S.q.trim().toLowerCase();
+          const term = S.q.trim().toLowerCase();
           if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
-          if (!t) return true;
-          return (c.name + ' ' + (c.code || '')).toLowerCase().indexOf(t) >= 0;
+          if (!term) return true;
+          return (c.name + ' ' + (c.code || '') + ' ' + (c.phone || '')).toLowerCase().indexOf(term) >= 0;
         }).map(clientCardHtml).join('') || `<div class="empty"><div class="big">👥</div>لا يوجد عملاء</div>`;
-      }
+      }, 120);
     });
   }
 
@@ -1211,6 +1622,121 @@ function wireInputs() {
   if (rc) rc.addEventListener('change', () => { S.cmpCap = rc.value; render(); });
   const rs = document.getElementById('cmpStatus');
   if (rs) rs.addEventListener('change', () => { S.cmpStatus = rs.value; render(); });
+
+  const floorForm = document.getElementById('floorReportForm');
+  if (floorForm) {
+    const floorDate = floorForm.querySelector('#floorDate');
+    const floorStart = floorForm.querySelector('#floorShiftStart');
+    const floorEnd = floorForm.querySelector('#floorShiftEnd');
+    const taskList = floorForm.querySelector('.floor-task-list');
+    const photoInput = floorForm.querySelector('#floorPhoto');
+    const saveButton = floorForm.querySelector('#floorSaveButton');
+    floorDate.addEventListener('change', () => {
+      if (S.floorDirty && !confirm('لديك تغييرات غير محفوظة. هل تريد تجاهلها وتغيير التاريخ؟')) {
+        render();
+        return;
+      }
+      S.floorForm = { date: floorDate.value, shiftStart: '', shiftEnd: '', items: blankFloorItems(), photo: '' };
+      S.floorDirty = false;
+      loadFloorScreen();
+    });
+    floorStart.addEventListener('change', selectFloorFormReport);
+    floorEnd.addEventListener('change', selectFloorFormReport);
+    taskList.addEventListener('input', () => { captureFloorForm(); S.floorDirty = true; });
+    taskList.addEventListener('change', () => { captureFloorForm(); S.floorDirty = true; });
+    photoInput.addEventListener('change', async () => {
+      const file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      if (!file.type || file.type.indexOf('image/') !== 0) {
+        toast('اختر ملف صورة صالحًا', 'err');
+        photoInput.value = '';
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        toast('حجم الصورة أكبر من 15 ميجابايت. اختر صورة أصغر', 'err');
+        photoInput.value = '';
+        return;
+      }
+      captureFloorForm();
+      saveButton.disabled = true;
+      photoInput.disabled = true;
+      try {
+        S.floorForm.photo = await compressFloorPhoto(file);
+        S.floorDirty = true;
+        toast('تم تجهيز الصورة وإرفاقها بالتقرير', 'ok');
+      } catch (error) {
+        photoInput.value = '';
+        toast(error.message || 'تعذر تجهيز الصورة', 'err');
+      } finally {
+        if (S.view === 'floor') render();
+      }
+    });
+    floorForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      captureFloorForm();
+      if (!S.floorForm.shiftStart || !S.floorForm.shiftEnd) {
+        toast('اختر وقت بداية ونهاية الشيفت', 'err');
+        return;
+      }
+      if (S.floorForm.items.some((item) => !FLOOR_STATUSES.some((status) => status.id === item.status))) {
+        toast('سجّل نتيجة كل مهام الفلور قبل الحفظ', 'err');
+        const missing = S.floorForm.items.findIndex((item) => !item.status);
+        const row = floorForm.querySelectorAll('.floor-task')[missing];
+        if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      saveButton.disabled = true;
+      try {
+        await api('floorReport.save', S.floorForm);
+        S.floorDirty = false;
+        toast('تم حفظ تقرير الشيفت', 'ok');
+        await loadFloorScreen();
+      } catch (error) {
+        toast(error.message || 'تعذر حفظ تقرير الشيفت', 'err');
+        saveButton.disabled = false;
+      }
+    });
+  }
+
+  const floorScope = document.getElementById('floorScope');
+  if (floorScope) floorScope.addEventListener('change', () => {
+    S.floorFilters.scope = floorScope.value;
+    loadFloorScreen();
+  });
+  const floorMonth = document.getElementById('floorMonth');
+  if (floorMonth) floorMonth.addEventListener('change', () => {
+    S.floorFilters.month = floorMonth.value || ymOf(todayStr());
+    loadFloorScreen();
+  });
+  const floorReportDate = document.getElementById('floorReportDate');
+  if (floorReportDate) floorReportDate.addEventListener('change', () => {
+    S.floorFilters.date = floorReportDate.value;
+    loadFloorScreen();
+  });
+  const floorSearch = document.getElementById('floorSearch');
+  if (floorSearch) floorSearch.addEventListener('input', () => {
+    S.floorFilters.search = floorSearch.value;
+    if (floorSearchTimer) clearTimeout(floorSearchTimer);
+    floorSearchTimer = setTimeout(() => {
+      floorSearchTimer = null;
+      if (S.view === 'floor') render();
+    }, 160);
+  });
+  const floorCaptainFilter = document.getElementById('floorCaptainFilter');
+  if (floorCaptainFilter) floorCaptainFilter.addEventListener('change', () => {
+    S.floorFilters.captainId = floorCaptainFilter.value;
+    render();
+  });
+  const floorShiftFilter = document.getElementById('floorShiftFilter');
+  if (floorShiftFilter) floorShiftFilter.addEventListener('change', () => {
+    S.floorFilters.shift = floorShiftFilter.value;
+    render();
+  });
+  const activityRole = document.getElementById('activityRoleFilter');
+  if (activityRole) activityRole.addEventListener('change', () => {
+    S.activityRole = activityRole.value;
+    render();
+  });
 
   const sf = document.getElementById('settingsForm');
   if (sf) sf.addEventListener('submit', async (e) => {
@@ -1300,11 +1826,13 @@ function clientFormBody(c, forCoach) {
   const isMgr = S.me.role === 'manager';
   return `
     <div class="field"><label>اسم العميل *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
+    <div class="field"><label>رقم الهاتف${c ? '' : ' *'}</label><input name="phone" type="tel" inputmode="tel" value="${esc(c ? (c.phone || '') : '')}" ${c ? '' : 'required'}></div>
     <div class="grid2">
       <div class="field"><label>الكود / الرقم</label><input name="code" value="${esc(c ? c.code : '')}"></div>
       ${forCoach ? `<div class="field"><label>الكابتن</label><input value="${esc(captainName(S.me.refId))}" disabled></div>`
-      : `<div class="field"><label>الكابتن</label><select name="captainId"><option value="">— بدون —</option>${capOpts}</select></div>`}
+      : `<div class="field"><label>الكابتن</label><select name="captainId"><option value="" ${!c || !c.captainId ? 'selected' : ''}>${c ? '— بدون —' : 'توزيع تلقائي حسب الروتيشن'}</option>${capOpts}</select></div>`}
     </div>
+    ${!c && !forCoach ? '<div class="note">سيُوزع العميل تلقائيًا حسب أعداد الشهر وحصص الكباتن، ويمكنك اختيار كابتن يدويًا.</div>' : ''}
     <div class="grid2">
       <div class="field"><label>تاريخ الاشتراك</label><input name="subStart" type="date" value="${esc(c ? c.subStart : '')}"></div>
       <div class="field"><label>تاريخ الانتهاء</label><input name="subEnd" type="date" value="${esc(c ? c.subEnd : '')}"></div>
@@ -1324,6 +1852,7 @@ function clientFormBody(c, forCoach) {
 function clientPayload(fd) {
   const p = {
     name: fd.get('name'),
+    phone: fd.get('phone') || '',
     code: fd.get('code') || '',
     captainId: fd.get('captainId') || undefined,
     subStart: fd.get('subStart') || '',
@@ -1357,6 +1886,49 @@ root.addEventListener('click', async (e) => {
     if (act === 'status') { S.statusFilter = t.dataset.k; render(); return; }
 
     if (act === 'mtab') { S.mtab = t.dataset.k; render(); return; }
+
+    if (act === 'rotation-add') { openCaptainModal(null); return; }
+    if (act === 'rotation-add-client') { openClientModal(null); return; }
+
+    if (act === 'rotation-save') {
+      const captains = Array.from(document.querySelectorAll('.rotation-row')).map((row) => ({
+        id: row.dataset.id,
+        included: row.querySelector('[data-rotation-included]').checked,
+        monthlyQuota: row.querySelector('[data-rotation-quota]').value,
+      }));
+      await api('rotation.update', { captains });
+      await refresh();
+      toast('تم حفظ قائمة الروتيشن', 'ok');
+      return;
+    }
+
+    if (t.hasAttribute('data-rotation-move')) {
+      const row = t.closest('.rotation-row');
+      if (!row) return;
+      if (t.dataset.rotationMove === 'up' && row.previousElementSibling) {
+        row.parentNode.insertBefore(row, row.previousElementSibling);
+      } else if (t.dataset.rotationMove === 'down' && row.nextElementSibling) {
+        row.parentNode.insertBefore(row.nextElementSibling, row);
+      }
+      Array.from(document.querySelectorAll('.rotation-row')).forEach((item, index) => {
+        item.querySelector('.rotation-position').textContent = String(index + 1);
+      });
+      document.querySelectorAll('[data-rotation-move]').forEach((button) => { button.disabled = false; });
+      const rotationRows = Array.from(document.querySelectorAll('.rotation-row'));
+      if (rotationRows.length) {
+        rotationRows[0].querySelector('[data-rotation-move="up"]').disabled = true;
+        rotationRows[rotationRows.length - 1].querySelector('[data-rotation-move="down"]').disabled = true;
+      }
+      return;
+    }
+
+    if (act === 'floor-remove-photo') {
+      captureFloorForm();
+      S.floorForm.photo = '';
+      S.floorDirty = true;
+      render();
+      return;
+    }
 
     if (act === 'open-client') {
       if (e.target.closest('[data-act="toggle"]')) return;
@@ -1439,7 +2011,6 @@ root.addEventListener('click', async (e) => {
       await api('client.delete', { id: c.id });
       await refresh();
       toast('تم الحذف', 'ok');
-      go('clients');
       return;
     }
 
@@ -1533,10 +2104,15 @@ function openCaptainModal(c) {
   const isEdit = !!c;
   openModal(isEdit ? 'تعديل كابتن' : 'إضافة كابتن', `
     <div class="field"><label>الاسم *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
+    <div class="field"><label>حصة الروتيشن الشهرية (عدد العملاء)</label><input name="monthlyQuota" type="number" min="0" max="5000" step="1" value="${c ? (c.monthlyQuota || 0) : 0}"><div class="hint">تُستخدم الحصة لموازنة توزيع العملاء الجدد بين الكباتن النشطين.</div></div>
     ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${c.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}
     ${isEdit ? '' : '<div class="note">سيُنشأ حساب دخول تلقائيًا للكابتن برقم سري 1111 (يمكن تغييره من الحسابات)</div>'}`,
     async (fd) => {
-      const data = { name: fd.get('name'), active: isEdit ? (fd.get('active') !== null) : true };
+      const data = {
+        name: fd.get('name'),
+        monthlyQuota: fd.get('monthlyQuota'),
+        active: isEdit ? (fd.get('active') !== null) : true,
+      };
       if (isEdit) data.id = c.id;
       await api('captain.save', data);
       await refresh();
