@@ -108,6 +108,7 @@ function emptyDb() {
       { id: 'u1', name: 'المدير', role: 'manager', pin: '1234', refId: '', active: true },
     ],
     clients: [],
+    rotationClients: [],
     floorReports: [],
     updatedAt: new Date().toISOString(),
   };
@@ -135,6 +136,32 @@ function loadDb() {
   }
   console.log('[db] تم إنشاء قاعدة بيانات فارغة');
   return emptyDb();
+}
+
+function rotationClientsFromClients(clients) {
+  const today = new Date().toISOString().slice(0, 10);
+  return clients
+    .filter((client) => client && client.active !== false)
+    .map((client) => {
+      const sourceDate = client.distributedAt || client.createdAt || today;
+      const date = typeof sourceDate === 'string' && isIsoDate(sourceDate.slice(0, 10))
+        ? sourceDate.slice(0, 10) : today;
+      return {
+        id: uid('rc'),
+        name: cleanStr(client.name, 120),
+        phone: normalizePhone(client.phone || ''),
+        captainId: cleanStr(client.captainId, 40),
+        distributedAt: date,
+        createdAt: client.createdAt || date,
+      };
+    });
+}
+
+function initializeRotationClients() {
+  if (Array.isArray(db.rotationClients)) return;
+  // قائمة الروتيشن تبدأ فارغة ومستقلة تمامًا عن قائمة العملاء
+  db.rotationClients = [];
+  saveDb();
 }
 
 function saveDb() {
@@ -327,6 +354,14 @@ function visibleClients(acc) {
   return db.clients;
 }
 
+function visibleRotationClients(acc) {
+  const rotationClients = Array.isArray(db.rotationClients) ? db.rotationClients : [];
+  if (acc.role === 'coach') {
+    return rotationClients.filter((client) => client.captainId === acc.refId);
+  }
+  return rotationClients;
+}
+
 function clientView(c, acc) {
   const out = {
     id: c.id,
@@ -360,6 +395,16 @@ function clientView(c, acc) {
   return out;
 }
 
+function rotationClientView(client) {
+  return {
+    id: client.id,
+    name: client.name || '',
+    phone: client.phone || '',
+    captainId: client.captainId || '',
+    distributedAt: client.distributedAt || client.createdAt || '',
+  };
+}
+
 function stateFor(acc) {
   const state = {
     me: { id: acc.id, name: acc.name, role: acc.role, refId: acc.refId || '' },
@@ -388,10 +433,11 @@ function stateFor(acc) {
         const row = { ...captain };
         if (acc.role === 'manager' || captain.id === acc.refId) {
           row.monthlyQuota = toInt(db.captains.find((item) => item.id === captain.id).monthlyQuota, 0, 5000) || 0;
-          row.monthlyCount = monthlyClientCount(captain.id, currentMonthKey());
+          row.monthlyCount = monthlyRotationClientCount(captain.id, currentMonthKey());
         }
         return row;
       });
+    state.rotationClients = visibleRotationClients(acc).map(rotationClientView);
   }
   if (acc.role === 'manager') {
     state.accounts = db.accounts.map((a) => ({
@@ -441,6 +487,21 @@ function sideField(role, side) {
   throw new HttpError(403, 'غير مصرح');
 }
 
+function normalizePhone(value) {
+  return cleanStr(value, 30)
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+}
+
+function validatePhone(phone, required) {
+  if (required && !phone) throw new HttpError(400, 'رقم هاتف العميل مطلوب');
+  if (!phone) return;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) {
+    throw new HttpError(400, 'رقم الهاتف يجب أن يحتوي من 7 إلى 15 رقمًا');
+  }
+}
+
 function normalizeClientInput(data, existing, acc) {
   const c = existing || {};
   const isMgr = !!acc && acc.role === 'manager';
@@ -454,9 +515,7 @@ function normalizeClientInput(data, existing, acc) {
   const out = {
     name: cleanStr(data.name, 120),
     code: cleanStr(data.code, 40),
-    phone: data.phone === undefined ? (c.phone || '') : cleanStr(data.phone, 30)
-      .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-      .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))),
+    phone: data.phone === undefined ? (c.phone || '') : normalizePhone(data.phone),
     captainId: cleanStr(data.captainId, 40),
     subStart: isIsoDate(data.subStart) ? data.subStart : '',
     subEnd: isIsoDate(data.subEnd) ? data.subEnd : '',
@@ -468,13 +527,7 @@ function normalizeClientInput(data, existing, acc) {
     active: data.active === undefined ? (c.active !== false) : !!data.active,
   };
   if (!out.name) throw new HttpError(400, 'اسم العميل مطلوب');
-  if ((!existing || c.phone) && !out.phone) throw new HttpError(400, 'رقم هاتف العميل مطلوب');
-  if (out.phone) {
-    const digits = out.phone.replace(/\D/g, '');
-    if (digits.length < 7 || digits.length > 15) {
-      throw new HttpError(400, 'رقم الهاتف يجب أن يحتوي من 7 إلى 15 رقمًا');
-    }
-  }
+  validatePhone(out.phone, !existing || !!c.phone);
   if (out.captainId && !db.captains.some((x) => x.id === out.captainId)) {
     throw new HttpError(400, 'الكابتن غير موجود');
   }
@@ -488,8 +541,8 @@ function currentMonthKey() {
   return new Date().toISOString().slice(0, 7);
 }
 
-function monthlyClientCount(captainId, month) {
-  return db.clients.filter((client) =>
+function monthlyRotationClientCount(captainId, month) {
+  return (db.rotationClients || []).filter((client) =>
     client.captainId === captainId &&
     typeof (client.distributedAt || client.createdAt) === 'string' &&
     (client.distributedAt || client.createdAt).startsWith(month)
@@ -507,7 +560,7 @@ function nextRotationCaptainId() {
   });
   for (const captain of orderedCaptains) {
     if (captain.active === false || captain.rotationEnabled === false) continue;
-    const count = monthlyClientCount(captain.id, month);
+    const count = monthlyRotationClientCount(captain.id, month);
     const quota = toInt(captain.monthlyQuota, 0, 5000) || 0;
     const score = quota > 0 ? count / quota : count;
     if (score < selectedScore) {
@@ -540,14 +593,10 @@ const ops = {
     }
     // create
     if (acc.role === 'coach') throw new HttpError(403, 'إضافة العملاء متاحة للمدير والريسيبشن فقط');
-    if (!data.captainId) {
-      const captainId = nextRotationCaptainId();
-      if (!captainId) throw new HttpError(400, 'لا يوجد كابتن نشط للتوزيع التلقائي');
-      data = Object.assign({}, data, { captainId });
-    }
     if (acc.role !== 'manager' && acc.role !== 'reception') {
       throw new HttpError(403, 'غير مصرح');
     }
+    if (!cleanStr(data.captainId, 40)) throw new HttpError(400, 'اختر كابتن العميل من قائمة العملاء');
     const fields = normalizeClientInput(data, null, acc);
     const distributedAt = new Date().toISOString().slice(0, 10);
     const c = Object.assign({
@@ -562,6 +611,62 @@ const ops = {
     db.clients.push(c);
     saveDb();
     return { id: c.id };
+  },
+
+  'rotationClient.save'(acc, data) {
+    requireManager(acc);
+    const id = cleanStr(data.id, 40);
+    const existing = id ? db.rotationClients.find((client) => client.id === id) : null;
+    if (id && !existing) throw new HttpError(404, 'عميل الروتيشن غير موجود');
+
+    const name = cleanStr(data.name, 120);
+    const phone = data.phone === undefined ? (existing ? existing.phone || '' : '') : normalizePhone(data.phone);
+    const captainId = cleanStr(data.captainId, 40);
+    const today = new Date().toISOString().slice(0, 10);
+    const distributedAt = data.distributedAt === undefined
+      ? existing ? existing.distributedAt || existing.createdAt || today : today
+      : cleanStr(data.distributedAt, 10);
+
+    if (!name) throw new HttpError(400, 'اسم عميل الروتيشن مطلوب');
+    validatePhone(phone, !existing || !!(existing && existing.phone));
+    if (captainId && !db.captains.some((captain) => captain.id === captainId)) {
+      throw new HttpError(400, 'الكابتن غير موجود');
+    }
+    if (!isIsoDate(distributedAt)) throw new HttpError(400, 'تاريخ التوزيع غير صالح');
+
+    let assignedCaptainId = captainId;
+    if (!existing && !assignedCaptainId) {
+      assignedCaptainId = nextRotationCaptainId();
+      if (!assignedCaptainId) throw new HttpError(400, 'لا يوجد كابتن نشط للتوزيع التلقائي');
+    }
+    const fields = { name, phone, captainId: assignedCaptainId, distributedAt };
+    if (existing) {
+      Object.assign(existing, fields);
+    } else {
+      const client = Object.assign({ id: uid('rc'), createdAt: distributedAt }, fields);
+      db.rotationClients.push(client);
+      saveDb();
+      return { id: client.id };
+    }
+    saveDb();
+    return { id: existing.id };
+  },
+
+  'rotationClient.delete'(acc, data) {
+    requireManager(acc);
+    const index = db.rotationClients.findIndex((client) => client.id === data.id);
+    if (index < 0) throw new HttpError(404, 'عميل الروتيشن غير موجود');
+    const [removed] = db.rotationClients.splice(index, 1);
+    saveDb();
+    return { id: removed.id };
+  },
+
+  'rotationClient.clearAll'(acc) {
+    requireManager(acc);
+    const removed = db.rotationClients.length;
+    db.rotationClients = [];
+    saveDb();
+    return { removed };
   },
 
   'client.delete'(acc, data) {
@@ -732,7 +837,8 @@ const ops = {
 
   'captain.delete'(acc, data) {
     requireManager(acc);
-    const used = db.clients.some((c) => c.captainId === data.id);
+    const used = db.clients.some((c) => c.captainId === data.id) ||
+      db.rotationClients.some((client) => client.captainId === data.id);
     if (used) throw new HttpError(400, 'لا يمكن حذف كابتن لديه عملاء — انقل العملاء أولاً');
     const acc2 = db.accounts.find((a) => a.refId === data.id && a.role === 'coach');
     db.captains = db.captains.filter((c) => c.id !== data.id);
@@ -839,6 +945,10 @@ const ops = {
       throw new HttpError(400, 'ملف النسخة الاحتياطية غير صالح');
     }
     db = Object.assign(emptyDb(), d);
+    // قائمة الروتيشن مستقلة تمامًا عن قائمة العملاء: لا يتم نسخ أي شيء من العملاء إليها.
+    if (!Array.isArray(d.rotationClients)) {
+      db.rotationClients = [];
+    }
     db.version = (db.version || 0) + 1;
     db.updatedAt = new Date().toISOString();
     saveDb();
@@ -1216,6 +1326,7 @@ function lanAddresses() {
 (async () => {
 db = await loadDbAsync();
 if (!Array.isArray(db.floorReports)) db.floorReports = [];
+initializeRotationClients();
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log('  ================================================');
