@@ -1561,9 +1561,25 @@ function plansHtml() {
           <div class="plans-grid" style="margin-top:15px">
              <section class="card plan-box">
                <div class="plan-box-head"><h3>النتائج</h3></div>
-               <div class="field"><label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea></div>
-               <div class="field"><label>صورة قبل</label><input name="photoBefore" value="${esc(nt.photoBefore || '')}"></div>
-               <div class="field"><label>صورة بعد</label><input name="photoAfter" value="${esc(nt.photoAfter || '')}"></div>
+               <div class="field">
+                 <label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea>
+               </div>
+               <div class="field">
+                 <label>صورة قبل</label>
+                 <label class="btn xs outline">📷 رفع صورة
+                   <input type="file" accept="image/*" data-result-photo="before" style="display:none">
+                 </label>
+                 <input type="hidden" name="photoBefore" value="${esc(nt.photoBefore || '')}">
+                 <div class="result-photo-preview" data-result-photo-preview="before">${nt.photoBefore ? `<img src="${esc(nt.photoBefore)}" style="max-width:100%; height:auto;">` : ''}</div>
+               </div>
+               <div class="field">
+                 <label>صورة بعد</label>
+                 <label class="btn xs outline">📷 رفع صورة
+                   <input type="file" accept="image/*" data-result-photo="after" style="display:none">
+                 </label>
+                 <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
+                 <div class="result-photo-preview" data-result-photo-preview="after">${nt.photoAfter ? `<img src="${esc(nt.photoAfter)}" style="max-width:100%; height:auto;">` : ''}</div>
+               </div>
              </section>
           </div>
           <div class="plans-actions">
@@ -2009,6 +2025,40 @@ function wireInputs() {
 
   const plansForm = document.getElementById('plansForm');
   if (plansForm) {
+    plansForm.addEventListener('change', async (event) => {
+      const input = event.target.closest('input[data-result-photo]');
+      if (!input) return;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!file.type || file.type.indexOf('image/') !== 0) {
+        toast('اختر ملف صورة صالحًا', 'err');
+        input.value = '';
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        toast('حجم الصورة أكبر من 15 ميجابايت', 'err');
+        input.value = '';
+        return;
+      }
+      const type = input.dataset.resultPhoto;
+      input.disabled = true;
+      try {
+        const photo = await compressMealPhoto(file);
+        const container = input.closest('.field');
+        const hidden = container.querySelector(`input[name="photo${type === 'before' ? 'Before' : 'After'}"]`);
+        if (hidden) hidden.value = photo;
+        const slot = container.querySelector(`[data-result-photo-preview="${type}"]`);
+        if (slot) slot.innerHTML = `<img src="${esc(photo)}" style="max-width:100%; height:auto;">`;
+        toast('تم رفع الصورة', 'ok');
+      } catch (e) {
+        toast('تعذر رفع الصورة', 'err');
+        console.error(e);
+      } finally {
+        input.disabled = false;
+        input.value = '';
+      }
+    });
+
     plansForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const btn = document.getElementById('plansSaveButton');
