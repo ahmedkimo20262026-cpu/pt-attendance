@@ -1349,6 +1349,58 @@ function recordAccountActivity(acc, op, data, result) {
   saveDb();
 }
 
+/* ------------------------------------------------------------ ai analysis */
+function geminiModelId(name) {
+  return String(name || '').trim().replace(/^models\//, '');
+}
+
+function geminiPreferredModels(availableModels) {
+  const available = Array.isArray(availableModels) ? availableModels : null;
+  const names = available
+    ? Array.from(new Set(available
+      .filter((m) => m && typeof m.name === 'string')
+      .filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => geminiModelId(m.name))))
+    : [];
+  const preferred = [];
+  if (process.env.GEMINI_MODEL) preferred.push(geminiModelId(process.env.GEMINI_MODEL));
+  ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite',
+    'gemini-flash-latest', 'gemini-1.5-flash', 'gemini-2.5-pro', 'gemini-pro-latest'].forEach((m) => preferred.push(m));
+
+  const out = [];
+  const add = (name) => { if (name && !out.includes(name)) out.push(name); };
+  if (process.env.GEMINI_MODEL) add(geminiModelId(process.env.GEMINI_MODEL));
+  if (available) {
+    preferred.forEach((name) => { if (names.includes(name)) add(name); });
+    names
+      .filter((name) => /flash/i.test(name) && !/image|tts|audio|embedding|learn/i.test(name))
+      .sort((a, b) => String(b).localeCompare(String(a)))
+      .forEach(add);
+    names
+      .filter((name) => !/embedding|aqa|imagen|veo|tts|image/i.test(name))
+      .forEach(add);
+  } else {
+    preferred.forEach(add);
+  }
+  return out;
+}
+
+async function geminiListModels(key) {
+  let lastError = '';
+  for (const version of ['v1beta', 'v1']) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/${version}/models?key=${encodeURIComponent(key)}&pageSize=1000`);
+      let j = {};
+      try { j = await r.json(); } catch (e) { j = {}; }
+      if (r.ok && Array.isArray(j.models)) return { version, models: j.models };
+      lastError = (j.error && j.error.message) || ('تعذر جلب قائمة الموديلات (' + r.status + ')');
+    } catch (e) {
+      lastError = e && e.message ? e.message : 'تعذر الاتصال بخدمة التحليل';
+    }
+  }
+  return { version: 'v1beta', models: null, error: lastError };
+}
+
 /* ------------------------------------------------------------------ routing */
 async function handleApi(req, res, url) {
   if (url.pathname === '/api/analyze-inbody') {
@@ -1364,41 +1416,45 @@ async function handleApi(req, res, url) {
         raw = dataUrl[2] || '';
       }
       if (!raw) return sendJson(res, 400, { error: 'الصورة مطلوبة' });
-      const models = [];
-      if (process.env.GEMINI_MODEL) models.push(process.env.GEMINI_MODEL);
-      ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'].forEach((m) => {
-        if (!models.includes(m)) models.push(m);
-      });
-      let lastError = 'فشل تحليل الصورة';
+
+      const listed = await geminiListModels(key);
+      const models = geminiPreferredModels(listed.models).slice(0, 8);
+      if (!models.length) {
+        return sendJson(res, 502, { error: listed.error || 'لا توجد موديلات متاحة للتحليل' });
+      }
+      const versions = listed.models ? [listed.version] : ['v1beta', 'v1'];
+      let lastError = listed.error || 'فشل تحليل الصورة';
       for (const model of models) {
-        try {
-          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{
-                parts: [
-                  { text: 'قم بتحليل صورة الـ InBody هذه واستخرج النتائج التالية: الوزن، نسبة الدهون، الكتلة العضلية، وأي ملاحظات أخرى مهمة. أجب باللغة العربية.' },
-                  { inline_data: { mime_type: mime, data: raw } },
-                ],
-              }],
-            }),
-          });
-          let j = {};
-          try { j = await r.json(); } catch (e) { j = {}; }
-          if (!r.ok) {
-            lastError = (j.error && j.error.message) || ('خطأ من خدمة التحليل (' + r.status + ')');
-            continue;
+        for (const version of versions) {
+          try {
+            const r = await fetch(`https://generativelanguage.googleapis.com/${version}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{
+                  parts: [
+                    { text: 'قم بتحليل صورة الـ InBody هذه واستخرج النتائج التالية: الوزن، نسبة الدهون، الكتلة العضلية، وأي ملاحظات أخرى مهمة. أجب باللغة العربية.' },
+                    { inline_data: { mime_type: mime, data: raw } },
+                  ],
+                }],
+              }),
+            });
+            let j = {};
+            try { j = await r.json(); } catch (e) { j = {}; }
+            if (!r.ok) {
+              lastError = (j.error && j.error.message) || ('خطأ من خدمة التحليل (' + r.status + ')');
+              continue;
+            }
+            const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+            const text = parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n').trim();
+            if (!text) {
+              lastError = 'لم يتم استخراج نتائج من الصورة';
+              continue;
+            }
+            return sendJson(res, 200, { result: text });
+          } catch (err) {
+            lastError = err && err.message ? err.message : 'فشل تحليل الصورة';
           }
-          const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
-          const text = parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n').trim();
-          if (!text) {
-            lastError = 'لم يتم استخراج نتائج من الصورة';
-            continue;
-          }
-          return sendJson(res, 200, { result: text });
-        } catch (err) {
-          lastError = err && err.message ? err.message : 'فشل تحليل الصورة';
         }
       }
       return sendJson(res, 502, { error: lastError });
