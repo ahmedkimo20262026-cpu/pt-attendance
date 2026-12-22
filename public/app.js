@@ -1528,6 +1528,16 @@ function plansHtml() {
     return `
       <div class="card plans-panel">
         <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+          ${nt.clientId ? (function() {
+              const client = (S.state.clients || []).find(c => c.id === nt.clientId);
+              if (client) {
+                  return `<div class="field" style="margin-bottom:10px; border-bottom:1px solid var(--line); padding-bottom:5px;">
+                              <span style="color:var(--muted);">العميل:</span> 
+                              <strong>${esc(client.name)}</strong> (${esc(client.code || '—')})
+                           </div>`;
+              }
+              return '';
+          }()) : ''}
         <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
         <form id="plansForm">
           <div class="plans-grid">
