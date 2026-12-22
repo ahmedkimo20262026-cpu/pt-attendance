@@ -435,7 +435,7 @@ function stateFor(acc) {
 }
 
 /* ---------------------------------------------------------------- operations */
-const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع'];
+const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع', 'الضامبل', 'الاكسسوارات'];
 const FLOOR_STATUSES = new Set(['good', 'cleaning', 'maintenance']);
 
 function requireManager(acc) {

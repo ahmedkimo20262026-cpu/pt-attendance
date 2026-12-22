@@ -24,7 +24,7 @@ function esc(s) {
 const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
   'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع'];
+const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع', 'الضامبل', 'الاكسسوارات'];
 const FLOOR_STATUSES = [
   { id: 'good', label: 'سليم / تم' },
   { id: 'cleaning', label: 'يحتاج نظافة' },
@@ -1191,7 +1191,7 @@ function floorReportCardHtml(report) {
           <strong>${esc(report.captainName || captainName(report.captainId))}</strong>
           <div class="muted small">${dateValue(fmtDate(report.date))} · الشيفت من ${floorTimeLabel(report.shiftStart)} إلى ${floorTimeLabel(report.shiftEnd)}</div>
         </div>
-        <span class="badge">${report.items ? report.items.length : 0} / ${FLOOR_TASKS.length} مهام</span>
+        <span class="badge">${report.items ? report.items.length : 0} / ${Math.max(FLOOR_TASKS.length, report.items ? report.items.length : 0)} مهام</span>
       </div>
       <div class="floor-counts">
         <span class="badge green">سليم: ${counts.good}</span>
