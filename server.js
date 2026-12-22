@@ -188,6 +188,17 @@ function normalizeTrainingDays(days) {
   };
 }
 
+const MEASUREMENT_KEYS = ['age', 'armRight', 'armLeft', 'shoulder', 'chest', 'back', 'belly', 'legRight', 'legLeft', 'glutes', 'calves'];
+
+function normalizeMeasurements(src) {
+  const s = src && typeof src === 'object' ? src : {};
+  const out = {};
+  MEASUREMENT_KEYS.forEach((key) => {
+    out[key] = typeof s[key] === 'string' ? s[key] : '';
+  });
+  return out;
+}
+
 function nutritionTrainingView(source) {
   const nt = source && typeof source === 'object' ? source : {};
   const normalized = normalizeNutritionMeals(nt.meals, nt.mealCount);
@@ -204,6 +215,7 @@ function nutritionTrainingView(source) {
     resultsNotes: typeof nt.resultsNotes === 'string' ? nt.resultsNotes : '',
     photoBefore: typeof nt.photoBefore === 'string' ? nt.photoBefore : '',
     photoAfter: typeof nt.photoAfter === 'string' ? nt.photoAfter : '',
+    measurements: normalizeMeasurements(nt.measurements),
     mealCount: normalized.mealCount,
     meals: normalized.meals,
     trainingType: ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
@@ -1075,18 +1087,31 @@ const ops = {
     if (data.photoBefore !== undefined) {
       const p = typeof data.photoBefore === 'string' ? data.photoBefore : '';
       if (p) {
-        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة InBody غير صالحة');
-        if (p.length > 120000) throw new HttpError(413, 'حجم صورة InBody كبير جدًا');
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة before غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة before كبير جدًا');
       }
       photoBefore = p;
     }
     if (data.photoAfter !== undefined) {
       const p = typeof data.photoAfter === 'string' ? data.photoAfter : '';
       if (p) {
-        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة InBody غير صالحة');
-        if (p.length > 120000) throw new HttpError(413, 'حجم صورة InBody كبير جدًا');
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة after غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة after كبير جدًا');
       }
       photoAfter = p;
+    }
+
+    let measurements = current.measurements;
+    if (data.measurements !== undefined) {
+      if (!data.measurements || typeof data.measurements !== 'object') {
+        throw new HttpError(400, 'بيانات المقاسات غير صالحة');
+      }
+      measurements = {};
+      MEASUREMENT_KEYS.forEach((key) => {
+        measurements[key] = data.measurements[key] === undefined
+          ? (current.measurements[key] || '')
+          : cleanStr(data.measurements[key], 50);
+      });
     }
 
     let mealCount = current.mealCount;
@@ -1158,6 +1183,7 @@ const ops = {
       resultsNotes,
       photoBefore,
       photoAfter,
+      measurements: normalizeMeasurements(measurements),
       mealCount: normalized.mealCount,
       meals: normalized.meals,
       trainingType,
@@ -1204,10 +1230,10 @@ const ops = {
     const plan = nutritionTrainingView(targetClient.nutritionTraining);
     const kind = cleanStr(data && (data.photoType || data.kind), 20);
     if (kind === 'before') {
-      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة InBody محفوظة');
+      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة before محفوظة');
       plan.photoBefore = '';
     } else if (kind === 'after') {
-      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة InBody محفوظة');
+      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة after محفوظة');
       plan.photoAfter = '';
     } else if (kind === 'meal') {
       const index = toInt(data && data.mealIndex, 0, 7);
