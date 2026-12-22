@@ -1410,44 +1410,60 @@ function mealsReadHtml(nt) {
 }
 
 function parseTrainingPlan(nt) {
-  const type = nt.trainingType === 'ppl' ? 'ppl' : '';
+  const type = ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '';
   const src = nt.trainingDays && typeof nt.trainingDays === 'object' ? nt.trainingDays : {};
   const days = {};
-  ['push', 'pull', 'leg'].forEach((key) => {
+  ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'custom'].forEach((key) => {
     days[key] = typeof src[key] === 'string' ? src[key] : '';
   });
   return { type, days };
 }
 
-const TRAINING_SPLIT_DAYS = [
-  { key: 'push', label: 'push' },
-  { key: 'pull', label: 'pull' },
-  { key: 'leg', label: 'leg' },
-];
+const TRAINING_SPLIT_DAYS = {
+  ppl: [
+    { key: 'push', label: 'Push (دفع)' },
+    { key: 'pull', label: 'Pull (سحب)' },
+    { key: 'leg', label: 'Leg (أرجل)' },
+  ],
+  upper_lower: [
+    { key: 'upper', label: 'Upper (علوي)' },
+    { key: 'lower', label: 'Lower (سفلي)' },
+  ],
+  full_body: [
+    { key: 'fullBody', label: 'Full Body (جسم بالكامل)' },
+  ],
+  custom: [
+    { key: 'custom', label: 'Custom (مخصص)' },
+  ],
+};
 
 function trainingTypeOptionsHtml(selected) {
   return `<option value="">اختر النظام التدريبي</option>
-    <option value="ppl" ${selected === 'ppl' ? 'selected' : ''}>push / pull / leg</option>`;
+    <option value="ppl" ${selected === 'ppl' ? 'selected' : ''}>Push / Pull / Leg</option>
+    <option value="upper_lower" ${selected === 'upper_lower' ? 'selected' : ''}>Upper / Lower (علوي / سفلي)</option>
+    <option value="full_body" ${selected === 'full_body' ? 'selected' : ''}>Full Body (جسم بالكامل)</option>
+    <option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom (مخصص)</option>`;
 }
 
 function trainingDayBoxHtml(day, text) {
   return `
     <div class="meal-card training-day-card" data-training-day="${day.key}">
       <div class="meal-card-head"><strong>${day.label}</strong></div>
-      <textarea data-training-text="${day.key}" rows="4" maxlength="5000" placeholder="اكتب تمارين ${day.label}...">${esc(text || '')}</textarea>
+      <textarea data-training-text="${day.key}" rows="4" maxlength="5000" placeholder="اكتب تفاصيل ${day.label}...">${esc(text || '')}</textarea>
     </div>`;
 }
 
 function trainingBoxesHtml(type, existing) {
-  if (type !== 'ppl') {
-    return '<div class="meal-empty">اختر النظام التدريبي (push / pull / leg) لتظهر المربعات الثلاثة هنا.</div>';
+  const list = TRAINING_SPLIT_DAYS[type];
+  if (!list) {
+    return '<div class="meal-empty">اختر النظام التدريبي لتظهر مربعات التمارين هنا.</div>';
   }
   const days = existing || {};
-  return TRAINING_SPLIT_DAYS.map((day) => trainingDayBoxHtml(day, days[day.key] || '')).join('');
+  return list.map((day) => trainingDayBoxHtml(day, days[day.key] || '')).join('');
 }
 
 function captureTrainingBoxes() {
-  const out = { push: '', pull: '', leg: '' };
+  const out = { push: '', pull: '', leg: '', upper: '', lower: '', fullBody: '', custom: '' };
   const container = document.getElementById('trainingBoxes');
   if (!container) return out;
   container.querySelectorAll('[data-training-text]').forEach((el) => {
@@ -1459,8 +1475,9 @@ function captureTrainingBoxes() {
 
 function trainingReadHtml(nt) {
   const plan = parseTrainingPlan(nt);
-  if (plan.type === 'ppl') {
-    return `<div class="meal-list">${TRAINING_SPLIT_DAYS.map((day) => `
+  const list = TRAINING_SPLIT_DAYS[plan.type];
+  if (list) {
+    return `<div class="meal-list">${list.map((day) => `
       <div class="meal-card meal-read-card">
         <div class="meal-card-head"><strong>${day.label}</strong></div>
         <div class="plan-content meal-read-text">${plan.days[day.key] ? esc(plan.days[day.key]) : '<span class="muted">بدون تفاصيل</span>'}</div>
@@ -1492,6 +1509,11 @@ function plansHtml() {
                 <select id="mealCount" name="mealCount">${mealCountOptionsHtml(parsed.mealCount)}</select>
               </div>
               <div id="mealBoxes" class="meal-list">${mealBoxesHtml(parsed.mealCount, parsed.meals)}</div>
+              <div class="field"><label>السعرات</label><input name="calories" value="${esc(nt.calories || '')}"></div>
+              <div class="field"><label>البروتين</label><input name="protein" value="${esc(nt.protein || '')}"></div>
+              <div class="field"><label>الكربوهيدرات</label><input name="carbs" value="${esc(nt.carbs || '')}"></div>
+              <div class="field"><label>الدهون</label><input name="fats" value="${esc(nt.fats || '')}"></div>
+              <div class="field"><label>ملاحظات الكابتن</label><textarea name="captainNotes">${esc(nt.captainNotes || '')}</textarea></div>
             </section>
             <section class="plan-box training">
               <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
@@ -1954,8 +1976,18 @@ function wireInputs() {
       const meals = captureMealBoxes().slice(0, mealCount);
       const trainingTypeSelect = document.getElementById('trainingType');
       const trainingType = trainingTypeSelect ? trainingTypeSelect.value : '';
-      const payload = { nutrition: '', mealCount, meals, trainingType };
-      if (trainingType === 'ppl') payload.trainingDays = captureTrainingBoxes();
+      const payload = {
+        nutrition: '',
+        mealCount,
+        meals,
+        calories: plansForm.querySelector('[name="calories"]')?.value || '',
+        protein: plansForm.querySelector('[name="protein"]')?.value || '',
+        carbs: plansForm.querySelector('[name="carbs"]')?.value || '',
+        fats: plansForm.querySelector('[name="fats"]')?.value || '',
+        captainNotes: plansForm.querySelector('[name="captainNotes"]')?.value || '',
+        trainingType,
+      };
+      if (trainingType) payload.trainingDays = captureTrainingBoxes();
       if (btn) btn.disabled = true;
       try {
         await api('nutritionTraining.save', payload);

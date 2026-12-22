@@ -162,6 +162,7 @@ function normalizeNutritionMeals(meals, count) {
       return {
         text: typeof item.text === 'string' ? item.text : '',
         photo: typeof item.photo === 'string' ? item.photo : '',
+        date: typeof item.date === 'string' ? item.date : '',
       };
     }),
   };
@@ -171,8 +172,19 @@ function normalizeTrainingDays(days) {
   const src = days && typeof days === 'object' ? days : {};
   return {
     push: typeof src.push === 'string' ? src.push : '',
+    pushDate: typeof src.pushDate === 'string' ? src.pushDate : '',
     pull: typeof src.pull === 'string' ? src.pull : '',
+    pullDate: typeof src.pullDate === 'string' ? src.pullDate : '',
     leg: typeof src.leg === 'string' ? src.leg : '',
+    legDate: typeof src.legDate === 'string' ? src.legDate : '',
+    upper: typeof src.upper === 'string' ? src.upper : '',
+    upperDate: typeof src.upperDate === 'string' ? src.upperDate : '',
+    lower: typeof src.lower === 'string' ? src.lower : '',
+    lowerDate: typeof src.lowerDate === 'string' ? src.lowerDate : '',
+    fullBody: typeof src.fullBody === 'string' ? src.fullBody : '',
+    fullBodyDate: typeof src.fullBodyDate === 'string' ? src.fullBodyDate : '',
+    custom: typeof src.custom === 'string' ? src.custom : '',
+    customDate: typeof src.customDate === 'string' ? src.customDate : '',
   };
 }
 
@@ -182,9 +194,14 @@ function nutritionTrainingView(source) {
   return {
     nutrition: typeof nt.nutrition === 'string' ? nt.nutrition : '',
     training: typeof nt.training === 'string' ? nt.training : '',
+    calories: typeof nt.calories === 'string' ? nt.calories : '',
+    protein: typeof nt.protein === 'string' ? nt.protein : '',
+    carbs: typeof nt.carbs === 'string' ? nt.carbs : '',
+    fats: typeof nt.fats === 'string' ? nt.fats : '',
+    captainNotes: typeof nt.captainNotes === 'string' ? nt.captainNotes : '',
     mealCount: normalized.mealCount,
     meals: normalized.meals,
-    trainingType: nt.trainingType === 'ppl' ? 'ppl' : '',
+    trainingType: ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
     trainingDays: normalizeTrainingDays(nt.trainingDays),
     updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
     updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
@@ -993,8 +1010,14 @@ const ops = {
       throw new HttpError(403, 'تعديل النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
     }
     const current = nutritionTrainingView(db.nutritionTraining);
-    let nutrition = data.nutrition === undefined ? current.nutrition : cleanStr(data.nutrition, 20000);
+    const nutrition = data.nutrition === undefined ? current.nutrition : cleanStr(data.nutrition, 20000);
     const training = data.training === undefined ? current.training : cleanStr(data.training, 20000);
+    const calories = data.calories === undefined ? current.calories : cleanStr(data.calories, 100);
+    const protein = data.protein === undefined ? current.protein : cleanStr(data.protein, 100);
+    const carbs = data.carbs === undefined ? current.carbs : cleanStr(data.carbs, 100);
+    const fats = data.fats === undefined ? current.fats : cleanStr(data.fats, 100);
+    const captainNotes = data.captainNotes === undefined ? current.captainNotes : cleanStr(data.captainNotes, 2000);
+
     let mealCount = current.mealCount;
     let meals = current.meals;
     if (data.mealCount !== undefined) {
@@ -1029,7 +1052,9 @@ const ops = {
     let trainingDays = current.trainingDays;
     if (data.trainingType !== undefined) {
       const tt = cleanStr(data.trainingType, 20);
-      if (tt !== '' && tt !== 'ppl') throw new HttpError(400, 'نوع النظام التدريبي غير صالح');
+      if (tt !== '' && !['ppl', 'upper_lower', 'full_body', 'custom'].includes(tt)) {
+        throw new HttpError(400, 'نوع النظام التدريبي غير صالح');
+      }
       trainingType = tt;
     }
     if (data.trainingDays !== undefined) {
@@ -1040,12 +1065,20 @@ const ops = {
         push: cleanStr(data.trainingDays.push, 5000),
         pull: cleanStr(data.trainingDays.pull, 5000),
         leg: cleanStr(data.trainingDays.leg, 5000),
+        upper: cleanStr(data.trainingDays.upper, 5000),
+        lower: cleanStr(data.trainingDays.lower, 5000),
+        fullBody: cleanStr(data.trainingDays.fullBody, 5000),
+        custom: cleanStr(data.trainingDays.custom, 5000),
       };
-      if (data.trainingType === undefined) trainingType = 'ppl';
     }
     db.nutritionTraining = {
       nutrition,
       training,
+      calories,
+      protein,
+      carbs,
+      fats,
+      captainNotes,
       mealCount: normalized.mealCount,
       meals: normalized.meals,
       trainingType,
