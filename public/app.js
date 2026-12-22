@@ -1544,16 +1544,22 @@ function mealPhotoPreviewHtml(photo, index) {
   return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="صورة وجبة ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">حذف الصورة</button></div>`;
 }
 
+function resultPhotoKindLabel(kind) {
+  if (kind === 'beforeNew') return 'before';
+  if (kind === 'afterNew') return 'after';
+  return 'inbody';
+}
+
 function resultPhotoPreviewHtml(photo, kind) {
   if (!photo) return '';
-  const label = kind === 'after' ? 'after' : 'before';
+  const label = resultPhotoKindLabel(kind);
   return `<img src="${esc(photo)}" alt="${label}" style="max-width:100%; height:auto;"><button type="button" class="btn xs danger" data-act="remove-result-photo" data-kind="${kind}">حذف الصورة</button>`;
 }
 
 function planPhotoDeleteBtn(clientId, kind, mealIndex) {
   if (!clientId) return '';
   const indexAttr = mealIndex === undefined ? '' : ` data-meal-index="${mealIndex}"`;
-  const label = kind === 'meal' ? 'صورة الوجبة' : (kind === 'after' ? 'after' : 'before');
+  const label = kind === 'meal' ? 'صورة الوجبة' : resultPhotoKindLabel(kind);
   return `<button type="button" class="btn xs danger" data-act="delete-plan-photo" data-client-id="${esc(clientId)}" data-photo-kind="${kind}"${indexAttr} aria-label="حذف ${label}">حذف الصورة</button>`;
 }
 
@@ -1566,7 +1572,7 @@ const MEASUREMENT_FIELDS = [
   { key: 'back', label: 'الظهر' },
   { key: 'belly', label: 'البطن' },
   { key: 'legRight', label: 'الرجل اليمنى' },
-  { key: 'legLeft', label: 'الرجل اليسر' },
+  { key: 'legLeft', label: 'الرجل اليسرى' },
   { key: 'glutes', label: 'عضلات المؤخرة' },
   { key: 'calves', label: 'السمانة' },
 ];
@@ -1604,6 +1610,7 @@ function planBadgesHtml(nt) {
   const hasTraining = !!(nt.training || nt.trainingType ||
     Object.keys(days).some((k) => typeof days[k] === 'string' && days[k]));
   const hasResults = !!(nt.resultsNotes || nt.photoBefore || nt.photoAfter ||
+    nt.photoBeforeNew || nt.photoAfterNew ||
     (nt.measurements && MEASUREMENT_FIELDS.some(({ key }) => nt.measurements[key])));
   if (hasNutrition) badges.push('<span class="badge green">🥗 نظام غذائي</span>');
   if (hasTraining) badges.push('<span class="badge blue">🏋️ نظام تدريبي</span>');
@@ -1617,15 +1624,22 @@ function planResultsReadHtml(nt, deleteClientId) {
   const notes = typeof nt.resultsNotes === 'string' ? nt.resultsNotes : '';
   const before = typeof nt.photoBefore === 'string' ? nt.photoBefore : '';
   const after = typeof nt.photoAfter === 'string' ? nt.photoAfter : '';
+  const beforeNew = typeof nt.photoBeforeNew === 'string' ? nt.photoBeforeNew : '';
+  const afterNew = typeof nt.photoAfterNew === 'string' ? nt.photoAfterNew : '';
   const measurements = measurementsReadHtml(nt);
-  if (!notes && !before && !after && !measurements) return '';
+  if (!notes && !before && !after && !beforeNew && !afterNew && !measurements) return '';
+  const photoBox = (photo, kind, badgeClass) => photo
+    ? `<div class="plan-box"><span class="badge ${badgeClass}" style="align-self:flex-start">${resultPhotoKindLabel(kind)}</span><div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(photo)}" alt="${resultPhotoKindLabel(kind)}">${planPhotoDeleteBtn(deleteClientId, kind)}</div></div>`
+    : '';
   return `
     <div class="client-plan-results">
       <div class="plan-box-head" style="margin-top:14px"><span class="plan-ico">📊</span><h3>النتائج</h3></div>
       ${notes ? `<div class="plan-content" style="margin-top:8px">${esc(notes)}</div>` : ''}
-      ${before || after ? `<div class="plans-grid" style="margin-top:10px">
-        ${before ? `<div class="plan-box"><span class="badge green" style="align-self:flex-start">before</span><div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(before)}" alt="before">${planPhotoDeleteBtn(deleteClientId, 'before')}</div></div>` : ''}
-        ${after ? `<div class="plan-box"><span class="badge blue" style="align-self:flex-start">after</span><div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(after)}" alt="after">${planPhotoDeleteBtn(deleteClientId, 'after')}</div></div>` : ''}
+      ${before || after || beforeNew || afterNew ? `<div class="plans-grid" style="margin-top:10px">
+        ${photoBox(before, 'before', 'green')}
+        ${photoBox(after, 'after', 'blue')}
+        ${photoBox(beforeNew, 'beforeNew', 'green')}
+        ${photoBox(afterNew, 'afterNew', 'blue')}
       </div>` : ''}
       ${measurements}
     </div>`;
@@ -1733,11 +1747,11 @@ function mealsReadHtml(nt, deleteClientId) {
 }
 
 function parseTrainingPlan(nt) {
-  const type = ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '';
+  const type = ['ppl', 'upper_lower', 'full_body', 'cardio', 'custom'].includes(nt.trainingType) ? nt.trainingType : '';
   const src = nt.trainingDays && typeof nt.trainingDays === 'object' ? nt.trainingDays : {};
   const days = {};
   const dates = {};
-  ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'custom'].forEach((key) => {
+  ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'cardio', 'custom'].forEach((key) => {
     days[key] = typeof src[key] === 'string' ? src[key] : '';
     dates[key + 'Date'] = typeof src[key + 'Date'] === 'string' ? src[key + 'Date'] : '';
   });
@@ -1757,6 +1771,9 @@ const TRAINING_SPLIT_DAYS = {
   full_body: [
     { key: 'fullBody', label: 'Full Body (جسم بالكامل)' },
   ],
+  cardio: [
+    { key: 'cardio', label: 'Cardio (كارديو)' },
+  ],
   custom: [
     { key: 'custom', label: 'Custom (مخصص)' },
   ],
@@ -1767,6 +1784,7 @@ function trainingTypeOptionsHtml(selected) {
     <option value="ppl" ${selected === 'ppl' ? 'selected' : ''}>Push / Pull / Leg</option>
     <option value="upper_lower" ${selected === 'upper_lower' ? 'selected' : ''}>Upper / Lower (علوي / سفلي)</option>
     <option value="full_body" ${selected === 'full_body' ? 'selected' : ''}>Full Body (جسم بالكامل)</option>
+    <option value="cardio" ${selected === 'cardio' ? 'selected' : ''}>Cardio (كارديو)</option>
     <option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom (مخصص)</option>`;
 }
 
@@ -1802,6 +1820,7 @@ function captureTrainingBoxes() {
     upper: '', upperDate: '',
     lower: '', lowerDate: '',
     fullBody: '', fullBodyDate: '',
+    cardio: '', cardioDate: '',
     custom: '', customDate: '',
   };
   const container = document.getElementById('trainingBoxes');
@@ -1920,7 +1939,7 @@ function plansHtml() {
                <label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea>
              </div>
              <div class="field">
-               <label>before</label>
+               <label>inbody</label>
                <label class="btn xs outline">📷 رفع صورة
                  <input type="file" accept="image/*" data-result-photo="before" style="display:none">
                </label>
@@ -1928,12 +1947,28 @@ function plansHtml() {
                <div class="result-photo-preview" data-result-photo-preview="before">${resultPhotoPreviewHtml(nt.photoBefore || '', 'before')}</div>
              </div>
              <div class="field">
-               <label>after</label>
+               <label>inbody</label>
                <label class="btn xs outline">📷 رفع صورة
                  <input type="file" accept="image/*" data-result-photo="after" style="display:none">
                </label>
                <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
                <div class="result-photo-preview" data-result-photo-preview="after">${resultPhotoPreviewHtml(nt.photoAfter || '', 'after')}</div>
+             </div>
+             <div class="field">
+               <label>before</label>
+               <label class="btn xs outline">📷 رفع صورة
+                 <input type="file" accept="image/*" data-result-photo="beforeNew" style="display:none">
+               </label>
+               <input type="hidden" name="photoBeforeNew" value="${esc(nt.photoBeforeNew || '')}">
+               <div class="result-photo-preview" data-result-photo-preview="beforeNew">${resultPhotoPreviewHtml(nt.photoBeforeNew || '', 'beforeNew')}</div>
+             </div>
+             <div class="field">
+               <label>after</label>
+               <label class="btn xs outline">📷 رفع صورة
+                 <input type="file" accept="image/*" data-result-photo="afterNew" style="display:none">
+               </label>
+               <input type="hidden" name="photoAfterNew" value="${esc(nt.photoAfterNew || '')}">
+               <div class="result-photo-preview" data-result-photo-preview="afterNew">${resultPhotoPreviewHtml(nt.photoAfterNew || '', 'afterNew')}</div>
              </div>
              <div class="field" style="margin-top:15px;">
                <button class="btn" type="button" style="width:100%;" id="analyzeInbodyBtn">تحليل الصورة بذكاء اصطناعي</button>
@@ -2408,7 +2443,8 @@ function wireInputs() {
       try {
         const photo = await compressMealPhoto(file);
         const container = input.closest('.field');
-        const hidden = container.querySelector(`input[name="photo${type === 'before' ? 'Before' : 'After'}"]`);
+        const fieldSuffix = type.charAt(0).toUpperCase() + type.slice(1);
+        const hidden = container.querySelector(`input[name="photo${fieldSuffix}"]`);
         if (hidden) hidden.value = photo;
         const slot = container.querySelector(`[data-result-photo-preview="${type}"]`);
         if (slot) slot.innerHTML = resultPhotoPreviewHtml(photo, type);
@@ -2507,6 +2543,8 @@ function wireInputs() {
         resultsNotes: plansForm.querySelector('[name="resultsNotes"]')?.value || '',
         photoBefore: plansForm.querySelector('[name="photoBefore"]')?.value || '',
         photoAfter: plansForm.querySelector('[name="photoAfter"]')?.value || '',
+        photoBeforeNew: plansForm.querySelector('[name="photoBeforeNew"]')?.value || '',
+        photoAfterNew: plansForm.querySelector('[name="photoAfterNew"]')?.value || '',
         measurements: captureMeasurements(),
       };
       payload.trainingDays = trainingType ? captureTrainingBoxes() : {};
@@ -2917,10 +2955,11 @@ root.addEventListener('click', async (e) => {
     }
 
     if (act === 'remove-result-photo') {
-      const kind = t.dataset.kind === 'after' ? 'after' : 'before';
+      const kind = t.dataset.kind || 'before';
       const field = t.closest('.field');
       if (!field) return;
-      const hidden = field.querySelector(`input[name="photo${kind === 'before' ? 'Before' : 'After'}"]`);
+      const fieldSuffix = kind.charAt(0).toUpperCase() + kind.slice(1);
+      const hidden = field.querySelector(`input[name="photo${fieldSuffix}"]`);
       if (hidden) hidden.value = '';
       const slot = field.querySelector('[data-result-photo-preview]');
       if (slot) slot.innerHTML = '';
@@ -2932,7 +2971,7 @@ root.addEventListener('click', async (e) => {
       const kind = t.dataset.photoKind || '';
       const target = clients().find((x) => x.id === clientId);
       if (!target) return;
-      const label = kind === 'meal' ? 'صورة الوجبة' : (kind === 'after' ? 'صورة after' : 'صورة before');
+      const label = kind === 'meal' ? 'صورة الوجبة' : 'صورة ' + resultPhotoKindLabel(kind);
       if (!confirm('حذف ' + label + ' نهائيًا من نظام العميل "' + target.name + '"؟')) return;
       const payload = { clientId, photoType: kind };
       if (kind === 'meal') payload.mealIndex = Number(t.dataset.mealIndex);

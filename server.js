@@ -183,6 +183,8 @@ function normalizeTrainingDays(days) {
     lowerDate: typeof src.lowerDate === 'string' ? src.lowerDate : '',
     fullBody: typeof src.fullBody === 'string' ? src.fullBody : '',
     fullBodyDate: typeof src.fullBodyDate === 'string' ? src.fullBodyDate : '',
+    cardio: typeof src.cardio === 'string' ? src.cardio : '',
+    cardioDate: typeof src.cardioDate === 'string' ? src.cardioDate : '',
     custom: typeof src.custom === 'string' ? src.custom : '',
     customDate: typeof src.customDate === 'string' ? src.customDate : '',
   };
@@ -215,10 +217,12 @@ function nutritionTrainingView(source) {
     resultsNotes: typeof nt.resultsNotes === 'string' ? nt.resultsNotes : '',
     photoBefore: typeof nt.photoBefore === 'string' ? nt.photoBefore : '',
     photoAfter: typeof nt.photoAfter === 'string' ? nt.photoAfter : '',
+    photoBeforeNew: typeof nt.photoBeforeNew === 'string' ? nt.photoBeforeNew : '',
+    photoAfterNew: typeof nt.photoAfterNew === 'string' ? nt.photoAfterNew : '',
     measurements: normalizeMeasurements(nt.measurements),
     mealCount: normalized.mealCount,
     meals: normalized.meals,
-    trainingType: ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
+    trainingType: ['ppl', 'upper_lower', 'full_body', 'cardio', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
     trainingDays: normalizeTrainingDays(nt.trainingDays),
     updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
     updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
@@ -1084,6 +1088,8 @@ const ops = {
     let resultsNotes = data.resultsNotes === undefined ? current.resultsNotes : cleanStr(data.resultsNotes, 5000);
     let photoBefore = current.photoBefore;
     let photoAfter = current.photoAfter;
+    let photoBeforeNew = current.photoBeforeNew;
+    let photoAfterNew = current.photoAfterNew;
     if (data.photoBefore !== undefined) {
       const p = typeof data.photoBefore === 'string' ? data.photoBefore : '';
       if (p) {
@@ -1099,6 +1105,22 @@ const ops = {
         if (p.length > 120000) throw new HttpError(413, 'حجم صورة after كبير جدًا');
       }
       photoAfter = p;
+    }
+    if (data.photoBeforeNew !== undefined) {
+      const p = typeof data.photoBeforeNew === 'string' ? data.photoBeforeNew : '';
+      if (p) {
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة before غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة before كبير جدًا');
+      }
+      photoBeforeNew = p;
+    }
+    if (data.photoAfterNew !== undefined) {
+      const p = typeof data.photoAfterNew === 'string' ? data.photoAfterNew : '';
+      if (p) {
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة after غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة after كبير جدًا');
+      }
+      photoAfterNew = p;
     }
 
     let measurements = current.measurements;
@@ -1148,7 +1170,7 @@ const ops = {
     let trainingDays = current.trainingDays;
     if (data.trainingType !== undefined) {
       const tt = cleanStr(data.trainingType, 20);
-      if (tt !== '' && !['ppl', 'upper_lower', 'full_body', 'custom'].includes(tt)) {
+      if (tt !== '' && !['ppl', 'upper_lower', 'full_body', 'cardio', 'custom'].includes(tt)) {
         throw new HttpError(400, 'نوع النظام التدريبي غير صالح');
       }
       trainingType = tt;
@@ -1157,7 +1179,7 @@ const ops = {
       if (!data.trainingDays || typeof data.trainingDays !== 'object') {
         throw new HttpError(400, 'بيانات النظام التدريبي غير صالحة');
       }
-      const dayKeys = ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'custom'];
+      const dayKeys = ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'cardio', 'custom'];
       const nextDays = {};
       dayKeys.forEach((key) => {
         nextDays[key] = data.trainingDays[key] === undefined
@@ -1183,6 +1205,8 @@ const ops = {
       resultsNotes,
       photoBefore,
       photoAfter,
+      photoBeforeNew,
+      photoAfterNew,
       measurements: normalizeMeasurements(measurements),
       mealCount: normalized.mealCount,
       meals: normalized.meals,
@@ -1230,11 +1254,17 @@ const ops = {
     const plan = nutritionTrainingView(targetClient.nutritionTraining);
     const kind = cleanStr(data && (data.photoType || data.kind), 20);
     if (kind === 'before') {
-      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة before محفوظة');
+      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة inbody محفوظة');
       plan.photoBefore = '';
     } else if (kind === 'after') {
-      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة after محفوظة');
+      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة inbody محفوظة');
       plan.photoAfter = '';
+    } else if (kind === 'beforeNew') {
+      if (!plan.photoBeforeNew) throw new HttpError(404, 'لا توجد صورة before محفوظة');
+      plan.photoBeforeNew = '';
+    } else if (kind === 'afterNew') {
+      if (!plan.photoAfterNew) throw new HttpError(404, 'لا توجد صورة after محفوظة');
+      plan.photoAfterNew = '';
     } else if (kind === 'meal') {
       const index = toInt(data && data.mealIndex, 0, 7);
       if (index === null) throw new HttpError(400, 'رقم الوجبة غير صالح');
