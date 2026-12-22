@@ -1413,10 +1413,12 @@ function parseTrainingPlan(nt) {
   const type = ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '';
   const src = nt.trainingDays && typeof nt.trainingDays === 'object' ? nt.trainingDays : {};
   const days = {};
+  const dates = {};
   ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'custom'].forEach((key) => {
     days[key] = typeof src[key] === 'string' ? src[key] : '';
+    dates[key + 'Date'] = typeof src[key + 'Date'] === 'string' ? src[key + 'Date'] : '';
   });
-  return { type, days };
+  return { type, days, dates };
 }
 
 const TRAINING_SPLIT_DAYS = {
@@ -1445,29 +1447,48 @@ function trainingTypeOptionsHtml(selected) {
     <option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom (مخصص)</option>`;
 }
 
-function trainingDayBoxHtml(day, text) {
+function trainingDayBoxHtml(day, text, dateVal) {
   return `
     <div class="meal-card training-day-card" data-training-day="${day.key}">
-      <div class="meal-card-head"><strong>${day.label}</strong></div>
+      <div class="meal-card-head">
+        <strong>${day.label}</strong>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <label style="font-size: 12px; color: var(--muted);">التاريخ:</label>
+          <input type="date" data-training-date="${day.key}" value="${esc(dateVal || '')}" style="padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px;">
+        </div>
+      </div>
       <textarea data-training-text="${day.key}" rows="4" maxlength="5000" placeholder="اكتب تفاصيل ${day.label}...">${esc(text || '')}</textarea>
     </div>`;
 }
 
-function trainingBoxesHtml(type, existing) {
+function trainingBoxesHtml(type, existingDays, existingDates) {
   const list = TRAINING_SPLIT_DAYS[type];
   if (!list) {
     return '<div class="meal-empty">اختر النظام التدريبي لتظهر مربعات التمارين هنا.</div>';
   }
-  const days = existing || {};
-  return list.map((day) => trainingDayBoxHtml(day, days[day.key] || '')).join('');
+  const days = existingDays || {};
+  const dates = existingDates || {};
+  return list.map((day) => trainingDayBoxHtml(day, days[day.key] || '', dates[day.key + 'Date'] || '')).join('');
 }
 
 function captureTrainingBoxes() {
-  const out = { push: '', pull: '', leg: '', upper: '', lower: '', fullBody: '', custom: '' };
+  const out = {
+    push: '', pushDate: '',
+    pull: '', pullDate: '',
+    leg: '', legDate: '',
+    upper: '', upperDate: '',
+    lower: '', lowerDate: '',
+    fullBody: '', fullBodyDate: '',
+    custom: '', customDate: '',
+  };
   const container = document.getElementById('trainingBoxes');
   if (!container) return out;
   container.querySelectorAll('[data-training-text]').forEach((el) => {
     const key = el.dataset.trainingText;
+    if (key in out) out[key] = el.value;
+  });
+  container.querySelectorAll('[data-training-date]').forEach((el) => {
+    const key = el.dataset.trainingDate + 'Date';
     if (key in out) out[key] = el.value;
   });
   return out;
@@ -1477,11 +1498,18 @@ function trainingReadHtml(nt) {
   const plan = parseTrainingPlan(nt);
   const list = TRAINING_SPLIT_DAYS[plan.type];
   if (list) {
-    return `<div class="meal-list">${list.map((day) => `
+    return `<div class="meal-list">${list.map((day) => {
+      const dateKey = day.key + 'Date';
+      const dayDate = plan.dates[dateKey] ? `<span class="badge blue" style="margin-right:auto;">التاريخ: ${esc(plan.dates[dateKey])}</span>` : '';
+      return `
       <div class="meal-card meal-read-card">
-        <div class="meal-card-head"><strong>${day.label}</strong></div>
+        <div class="meal-card-head">
+          <strong>${day.label}</strong>
+          ${dayDate}
+        </div>
         <div class="plan-content meal-read-text">${plan.days[day.key] ? esc(plan.days[day.key]) : '<span class="muted">بدون تفاصيل</span>'}</div>
-      </div>`).join('')}</div>`;
+      </div>`;
+    }).join('')}</div>`;
   }
   if (nt.training) return `<div class="plan-content">${esc(nt.training)}</div>`;
   return '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>';
@@ -1496,6 +1524,7 @@ function plansHtml() {
   const parsed = parsePlanMeals(nt);
   const trainingPlan = parseTrainingPlan(nt);
   if (canEdit) {
+    console.log("Rendering plans form..."); // للتأكد أن الكود يعمل
     return `
       <div class="card plans-panel">
         <div class="card-title">النظام الغذائي والنظام التدريبي</div>
@@ -1504,6 +1533,11 @@ function plansHtml() {
           <div class="plans-grid">
             <section class="plan-box nutrition">
               <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+              <div class="field">
+                <label>اسم العميل</label><input name="clientName" value="${esc(nt.clientName || '')}">
+                <label>كود العميل</label><input name="clientCode" value="${esc(nt.clientCode || '')}">
+                <label>التاريخ</label><input type="date" name="nutritionDate" value="${esc(nt.nutritionDate || '')}">
+              </div>
               <div class="field meal-count-field">
                 <label for="mealCount">عدد الوجبات</label>
                 <select id="mealCount" name="mealCount">${mealCountOptionsHtml(parsed.mealCount)}</select>
@@ -1521,8 +1555,16 @@ function plansHtml() {
                 <label for="trainingType">النظام التدريبي</label>
                 <select id="trainingType" name="trainingType">${trainingTypeOptionsHtml(trainingPlan.type)}</select>
               </div>
-              <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days)}</div>
+              <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days, trainingPlan.dates)}</div>
             </section>
+          </div>
+          <div class="plans-grid" style="margin-top:15px">
+             <section class="card plan-box">
+               <div class="plan-box-head"><h3>النتائج</h3></div>
+               <div class="field"><label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea></div>
+               <div class="field"><label>صورة قبل</label><input name="photoBefore" value="${esc(nt.photoBefore || '')}"></div>
+               <div class="field"><label>صورة بعد</label><input name="photoAfter" value="${esc(nt.photoAfter || '')}"></div>
+             </section>
           </div>
           <div class="plans-actions">
             <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
@@ -1977,6 +2019,9 @@ function wireInputs() {
       const trainingTypeSelect = document.getElementById('trainingType');
       const trainingType = trainingTypeSelect ? trainingTypeSelect.value : '';
       const payload = {
+        clientName: plansForm.querySelector('[name="clientName"]')?.value || '',
+        clientCode: plansForm.querySelector('[name="clientCode"]')?.value || '',
+        nutritionDate: plansForm.querySelector('[name="nutritionDate"]')?.value || '',
         nutrition: '',
         mealCount,
         meals,
@@ -1986,6 +2031,9 @@ function wireInputs() {
         fats: plansForm.querySelector('[name="fats"]')?.value || '',
         captainNotes: plansForm.querySelector('[name="captainNotes"]')?.value || '',
         trainingType,
+        resultsNotes: plansForm.querySelector('[name="resultsNotes"]')?.value || '',
+        photoBefore: plansForm.querySelector('[name="photoBefore"]')?.value || '',
+        photoAfter: plansForm.querySelector('[name="photoAfter"]')?.value || '',
       };
       if (trainingType) payload.trainingDays = captureTrainingBoxes();
       if (btn) btn.disabled = true;
