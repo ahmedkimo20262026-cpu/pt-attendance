@@ -1409,6 +1409,7 @@ function rotationHtml() {
         ${isManager ? `
           <div class="rotation-actions">
             <button class="btn sm" type="button" data-act="rotation-add-client">＋ إضافة سجل روتيشن</button>
+            ${rotationClients().length ? '<button class="btn sm danger" type="button" data-act="rotation-clear-all">تفريغ قائمة الروتيشن</button>' : ''}
           </div>` : ''}
       </section>
     </div>`;
@@ -1988,6 +1989,16 @@ root.addEventListener('click', async (e) => {
     if (act === 'edit-rotation-client') {
       const client = rotationClients().find((item) => item.id === t.dataset.id);
       if (client) openRotationClientModal(client);
+      return;
+    }
+
+    if (act === 'rotation-clear-all') {
+      const n = rotationClients().length;
+      if (!n) return;
+      if (!confirm('سيتم حذف كل عملاء الروتيشن (' + n + ') نهائياً. قائمة العملاء الأساسية لن تتأثر. متابعة؟')) return;
+      await api('rotationClient.clearAll', {});
+      await refresh();
+      toast('تم تفريغ قائمة الروتيشن', 'ok');
       return;
     }
 
