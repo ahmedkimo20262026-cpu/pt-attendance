@@ -1586,6 +1586,8 @@ function plansHtml() {
                  </label>
                  <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
                  <div class="result-photo-preview" data-result-photo-preview="after">${nt.photoAfter ? `<img src="${esc(nt.photoAfter)}" style="max-width:100%; height:auto;">` : ''}</div>
+               <div class="field" style="margin-top:15px;">
+                 <button class="btn" style="width:100%;" id="analyzeInbodyBtn">تحليل الصورة بذكاء اصطناعي</button>
                </div>
              </section>
           </div>
@@ -2063,6 +2065,41 @@ function wireInputs() {
       } finally {
         input.disabled = false;
         input.value = '';
+      }
+    });
+
+    plansForm.addEventListener('click', async (event) => {
+      if (event.target.id === 'analyzeInbodyBtn') {
+        const fileInputAfter = document.querySelector('input[data-result-photo="after"]');
+        const fileInputBefore = document.querySelector('input[data-result-photo="before"]');
+        const file = fileInputAfter.files[0] || fileInputBefore.files[0];
+        if (!file) {
+          toast('يرجى رفع صورة أولاً', 'err');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+          const base64 = e.target.result.split(',')[1];
+          try {
+            const res = await fetch('/api/analyze-inbody', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ imageBase64: base64 })
+            });
+            const j = await res.json();
+            if (j.result) {
+              toast('النتيجة: ' + j.result, 'ok');
+              // Optionally fill the notes field or show in alert
+              // document.querySelector('textarea[name="resultsNotes"]').value = j.result;
+            } else {
+              toast('لا توجد نتائج', 'err');
+            }
+          } catch (err) {
+            console.error(err);
+            toast('حدث خطأ أثناء التحليل', 'err');
+          }
+        };
+        reader.readAsDataURL(file);
       }
     });
 
