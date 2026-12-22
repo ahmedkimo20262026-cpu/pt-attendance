@@ -167,6 +167,15 @@ function normalizeNutritionMeals(meals, count) {
   };
 }
 
+function normalizeTrainingDays(days) {
+  const src = days && typeof days === 'object' ? days : {};
+  return {
+    push: typeof src.push === 'string' ? src.push : '',
+    pull: typeof src.pull === 'string' ? src.pull : '',
+    leg: typeof src.leg === 'string' ? src.leg : '',
+  };
+}
+
 function nutritionTrainingView(source) {
   const nt = source && typeof source === 'object' ? source : {};
   const normalized = normalizeNutritionMeals(nt.meals, nt.mealCount);
@@ -175,6 +184,8 @@ function nutritionTrainingView(source) {
     training: typeof nt.training === 'string' ? nt.training : '',
     mealCount: normalized.mealCount,
     meals: normalized.meals,
+    trainingType: nt.trainingType === 'ppl' ? 'ppl' : '',
+    trainingDays: normalizeTrainingDays(nt.trainingDays),
     updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
     updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
   };
@@ -184,7 +195,8 @@ function initializeNutritionTraining() {
   const current = db.nutritionTraining;
   const needsInit = !current || typeof current !== 'object' ||
     typeof current.nutrition !== 'string' || typeof current.training !== 'string' ||
-    !Array.isArray(current.meals) || typeof current.mealCount !== 'number';
+    !Array.isArray(current.meals) || typeof current.mealCount !== 'number' ||
+    typeof current.trainingType !== 'string' || !current.trainingDays || typeof current.trainingDays !== 'object';
   db.nutritionTraining = nutritionTrainingView(current);
   if (needsInit) saveDb();
 }
@@ -1013,11 +1025,31 @@ const ops = {
       nutrition = data.nutrition === undefined ? '' : nutrition;
     }
     const normalized = normalizeNutritionMeals(meals, mealCount);
+    let trainingType = current.trainingType;
+    let trainingDays = current.trainingDays;
+    if (data.trainingType !== undefined) {
+      const tt = cleanStr(data.trainingType, 20);
+      if (tt !== '' && tt !== 'ppl') throw new HttpError(400, 'نوع النظام التدريبي غير صالح');
+      trainingType = tt;
+    }
+    if (data.trainingDays !== undefined) {
+      if (!data.trainingDays || typeof data.trainingDays !== 'object') {
+        throw new HttpError(400, 'بيانات النظام التدريبي غير صالحة');
+      }
+      trainingDays = {
+        push: cleanStr(data.trainingDays.push, 5000),
+        pull: cleanStr(data.trainingDays.pull, 5000),
+        leg: cleanStr(data.trainingDays.leg, 5000),
+      };
+      if (data.trainingType === undefined) trainingType = 'ppl';
+    }
     db.nutritionTraining = {
       nutrition,
       training,
       mealCount: normalized.mealCount,
       meals: normalized.meals,
+      trainingType,
+      trainingDays: normalizeTrainingDays(trainingDays),
       updatedAt: new Date().toISOString(),
       updatedBy: acc.name,
     };

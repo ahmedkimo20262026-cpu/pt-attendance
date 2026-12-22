@@ -1409,6 +1409,67 @@ function mealsReadHtml(nt) {
   }).join('')}</div>`;
 }
 
+function parseTrainingPlan(nt) {
+  const type = nt.trainingType === 'ppl' ? 'ppl' : '';
+  const src = nt.trainingDays && typeof nt.trainingDays === 'object' ? nt.trainingDays : {};
+  const days = {};
+  ['push', 'pull', 'leg'].forEach((key) => {
+    days[key] = typeof src[key] === 'string' ? src[key] : '';
+  });
+  return { type, days };
+}
+
+const TRAINING_SPLIT_DAYS = [
+  { key: 'push', label: 'push' },
+  { key: 'pull', label: 'pull' },
+  { key: 'leg', label: 'leg' },
+];
+
+function trainingTypeOptionsHtml(selected) {
+  return `<option value="">اختر النظام التدريبي</option>
+    <option value="ppl" ${selected === 'ppl' ? 'selected' : ''}>push / pull / leg</option>`;
+}
+
+function trainingDayBoxHtml(day, text) {
+  return `
+    <div class="meal-card training-day-card" data-training-day="${day.key}">
+      <div class="meal-card-head"><strong>${day.label}</strong></div>
+      <textarea data-training-text="${day.key}" rows="4" maxlength="5000" placeholder="اكتب تمارين ${day.label}...">${esc(text || '')}</textarea>
+    </div>`;
+}
+
+function trainingBoxesHtml(type, existing) {
+  if (type !== 'ppl') {
+    return '<div class="meal-empty">اختر النظام التدريبي (push / pull / leg) لتظهر المربعات الثلاثة هنا.</div>';
+  }
+  const days = existing || {};
+  return TRAINING_SPLIT_DAYS.map((day) => trainingDayBoxHtml(day, days[day.key] || '')).join('');
+}
+
+function captureTrainingBoxes() {
+  const out = { push: '', pull: '', leg: '' };
+  const container = document.getElementById('trainingBoxes');
+  if (!container) return out;
+  container.querySelectorAll('[data-training-text]').forEach((el) => {
+    const key = el.dataset.trainingText;
+    if (key in out) out[key] = el.value;
+  });
+  return out;
+}
+
+function trainingReadHtml(nt) {
+  const plan = parseTrainingPlan(nt);
+  if (plan.type === 'ppl') {
+    return `<div class="meal-list">${TRAINING_SPLIT_DAYS.map((day) => `
+      <div class="meal-card meal-read-card">
+        <div class="meal-card-head"><strong>${day.label}</strong></div>
+        <div class="plan-content meal-read-text">${plan.days[day.key] ? esc(plan.days[day.key]) : '<span class="muted">بدون تفاصيل</span>'}</div>
+      </div>`).join('')}</div>`;
+  }
+  if (nt.training) return `<div class="plan-content">${esc(nt.training)}</div>`;
+  return '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>';
+}
+
 function plansHtml() {
   const nt = (S.state && S.state.nutritionTraining) || {};
   const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
@@ -1416,11 +1477,12 @@ function plansHtml() {
     ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
     : '';
   const parsed = parsePlanMeals(nt);
+  const trainingPlan = parseTrainingPlan(nt);
   if (canEdit) {
     return `
       <div class="card plans-panel">
         <div class="card-title">النظام الغذائي والنظام التدريبي</div>
-        <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، ثم اضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
+        <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
         <form id="plansForm">
           <div class="plans-grid">
             <section class="plan-box nutrition">
@@ -1433,7 +1495,11 @@ function plansHtml() {
             </section>
             <section class="plan-box training">
               <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
-              <textarea id="planTraining" name="training" maxlength="20000" placeholder="اكتب النظام التدريبي هنا: الأيام، التمارين، المجموعات والتكرارات...">${esc(nt.training || '')}</textarea>
+              <div class="field meal-count-field">
+                <label for="trainingType">النظام التدريبي</label>
+                <select id="trainingType" name="trainingType">${trainingTypeOptionsHtml(trainingPlan.type)}</select>
+              </div>
+              <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days)}</div>
             </section>
           </div>
           <div class="plans-actions">
@@ -1452,7 +1518,7 @@ function plansHtml() {
       </section>
       <section class="card plan-box training">
         <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
-        <div class="plan-content">${nt.training ? esc(nt.training) : '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>'}</div>
+        ${trainingReadHtml(nt)}
       </section>
     </div>
     ${updated ? `<div class="note" style="margin-top:12px">${updated}</div>` : ''}`;
@@ -1882,20 +1948,35 @@ function wireInputs() {
     plansForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const btn = document.getElementById('plansSaveButton');
-      const training = document.getElementById('planTraining').value;
       const mealCountSelect = document.getElementById('mealCount');
       const mealCount = mealCountSelect
         ? Math.max(0, Math.min(8, parseInt(mealCountSelect.value, 10) || 0)) : 0;
       const meals = captureMealBoxes().slice(0, mealCount);
+      const trainingTypeSelect = document.getElementById('trainingType');
+      const trainingType = trainingTypeSelect ? trainingTypeSelect.value : '';
+      const payload = { nutrition: '', mealCount, meals, trainingType };
+      if (trainingType === 'ppl') payload.trainingDays = captureTrainingBoxes();
       if (btn) btn.disabled = true;
       try {
-        await api('nutritionTraining.save', { nutrition: '', training, mealCount, meals });
+        await api('nutritionTraining.save', payload);
         toast('تم حفظ النظام الغذائي والتدريبي', 'ok');
         await refresh();
       } catch (error) {
         toast(error.message || 'تعذر حفظ النظام الغذائي والتدريبي', 'err');
         if (btn) btn.disabled = false;
       }
+    });
+  }
+
+  const trainingTypeSelect = document.getElementById('trainingType');
+  if (trainingTypeSelect) {
+    trainingTypeSelect.addEventListener('change', () => {
+      const boxes = document.getElementById('trainingBoxes');
+      if (!boxes) return;
+      const hadBoxes = boxes.querySelectorAll('.training-day-card').length > 0;
+      const savedDays = parseTrainingPlan((S.state && S.state.nutritionTraining) || {}).days;
+      const existing = hadBoxes ? captureTrainingBoxes() : savedDays;
+      boxes.innerHTML = trainingBoxesHtml(trainingTypeSelect.value, existing);
     });
   }
 
