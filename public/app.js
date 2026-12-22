@@ -694,6 +694,7 @@ const VIEWS = {
 };
 
 function go(view, params) {
+  if (S.me && S.me.role === 'reception' && !['home', 'client', 'me'].includes(view)) view = 'home';
   S.view = view;
   S.params = params || {};
   if (view === 'clients') S.q = '';
@@ -716,6 +717,7 @@ function render() {
     .filter((k) => !VIEWS[k].mgr || S.me.role === 'manager')
     .filter((k) => !VIEWS[k].rotation || S.me.role === 'manager' || S.me.role === 'coach')
     .filter((k) => !VIEWS[k].floor || S.me.role === 'coach' || S.me.role === 'manager')
+    .filter((k) => S.me.role !== 'reception' || k === 'home' || k === 'me')
     .map((k) => {
       const active = S.view === k || (k === 'clients' && S.view === 'client');
       return `
@@ -724,7 +726,9 @@ function render() {
       </button>`;
     }).join('');
 
-  const title = S.view === 'client' ? 'تفاصيل العميل' : (VIEWS[S.view] ? VIEWS[S.view].label : '');
+  const title = S.view === 'client'
+    ? (S.me.role === 'reception' ? 'حضور العميل' : 'تفاصيل العميل')
+    : (VIEWS[S.view] ? VIEWS[S.view].label : '');
 
   root.innerHTML = `
     <div class="app">
@@ -758,6 +762,7 @@ function fabHtml() {
 }
 
 function viewHtml() {
+  if (S.me.role === 'reception' && !['home', 'client', 'me'].includes(S.view)) return homeHtml();
   switch (S.view) {
     case 'home': return homeHtml();
     case 'clients': return clientsHtml();
@@ -805,6 +810,7 @@ function homeHtml() {
 
     <div class="pill-row" style="margin-bottom:12px">
       ${[['all', 'الكل'], ['miss', 'لم يحضروا'], ['here', 'حضروا'], ['due', 'عليهم مبلغ'], ['out', 'منتهين']]
+      .filter(([k]) => S.me.role !== 'reception' || k === 'all' || k === 'miss' || k === 'here')
       .map(([k, l]) => `<button class="pill ${S.statusFilter === k ? 'active' : ''}" data-act="status" data-k="${k}">${l}</button>`).join('')}
     </div>
 
@@ -838,16 +844,17 @@ function rowHtml(c) {
   const expired = isExpired(c);
   const due = dueOf(c);
 
+  const attendanceOnly = S.me.role === 'reception';
   return `
     <div class="row open" data-act="open-client" data-id="${c.id}">
       <div class="row-main">
         <div class="row-title">
           ${esc(c.name)}
-          ${expired ? '<span class="badge red">منتهي</span>' : ''}
+          ${expired && !attendanceOnly ? '<span class="badge red">منتهي</span>' : ''}
           ${c.sessions ? `<span class="badge gray">${att}/${total} جلسة</span>` : ''}
           ${S.me.role === 'manager' && due > 0 ? `<span class="badge amber">مستحق ${money(due)}</span>` : ''}
         </div>
-        <div class="row-sub">${esc(captainName(c.captainId))}${c.phone ? ' · هاتف ' + esc(c.phone) : ''}${c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}</div>
+        <div class="row-sub">${esc(captainName(c.captainId))}${!attendanceOnly && c.phone ? ' · هاتف ' + esc(c.phone) : ''}${!attendanceOnly && c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}</div>
         ${total ? `<div class="bar"><i class="${barClass}" style="width:${pct}%"></i></div>` : ''}
       </div>
       <button class="att-btn ${marked ? (side === 'coach' ? 'on-coach' : 'on-rec') : ''}"
@@ -933,6 +940,7 @@ function clientCardHtml(c) {
 function clientHtml() {
   const c = clients().find((x) => x.id === S.params.id);
   if (!c) return `<div class="empty"><div class="big">😕</div>العميل غير موجود</div>`;
+  if (S.me.role === 'reception') return receptionAttendanceHtml(c);
 
   const att = attendedOf(c);
   const total = c.sessions || 0;
@@ -1029,6 +1037,45 @@ function clientHtml() {
       <button class="btn sm outline" data-act="edit-client" data-id="${c.id}">تعديل بيانات العميل</button>
       <button class="btn sm danger" data-act="del-client" data-id="${c.id}">حذف</button>
     </div>` : ''}`;
+}
+
+function receptionAttendanceHtml(c) {
+  const att = attendedOf(c);
+  const total = c.sessions || 0;
+  return `
+    <button class="btn ghost sm" data-act="nav" data-view="home" style="margin-bottom:12px">› رجوع للحضور</button>
+
+    <div class="detail-head">
+      <div class="dh-name">${esc(c.name)}</div>
+      <div class="dh-sub">${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}</div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n">${att}</div><div class="l">حضر من ${total || '—'}</div></div>
+      <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">جلسات متبقية</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">الحضور <span class="spacer"></span><span class="badge green">الريسيبشن</span></div>
+      <div class="note" style="margin-bottom:10px">اضغط على أي يوم لتسجيله أو إلغائه.</div>
+      ${calendarHtml(c)}
+      <div class="legend">
+        <span><i style="background:var(--rec)"></i> الريسيبشن</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">إضافة حضور يدوي</div>
+      <div class="row-actions">
+        <input type="date" class="chip-select" id="attDate" value="${S.date}">
+        <button class="btn sm" data-act="add-att" data-id="${c.id}">تسجيل حضور</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">سجل التواريخ</div>
+      ${attendanceChipsHtml(c)}
+    </div>`;
 }
 
 function attendanceChipsHtml(c) {

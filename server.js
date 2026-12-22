@@ -422,6 +422,17 @@ function visibleRotationClients(acc) {
 }
 
 function clientView(c, acc) {
+  if (acc.role === 'reception') {
+    return {
+      id: c.id,
+      name: c.name,
+      code: c.code || '',
+      captainId: c.captainId || '',
+      sessions: c.sessions || 0,
+      active: c.active !== false,
+      attRec: c.attRec || [],
+    };
+  }
   const out = {
     id: c.id,
     name: c.name,
@@ -496,7 +507,9 @@ function stateFor(acc) {
     receptionists: db.receptionists.map((r) => ({ id: r.id, name: r.name, active: r.active !== false })),
     clients: visibleClients(acc).map((c) => clientView(c, acc)),
   };
-  state.nutritionTraining = nutritionTrainingView(db.nutritionTraining);
+  if (acc.role === 'manager' || acc.role === 'coach') {
+    state.nutritionTraining = nutritionTrainingView(db.nutritionTraining);
+  }
   if (acc.role === 'manager' || acc.role === 'coach') {
     state.rotation = db.captains
       .map((captain, index) => ({
@@ -652,6 +665,9 @@ function nextRotationCaptainId() {
 const ops = {
   /* ---------------------------------------------------------- clients */
   'client.save'(acc, data) {
+    if (acc.role === 'reception') {
+      throw new HttpError(403, 'حساب الريسيبشن مخصص لتسجيل الحضور فقط');
+    }
     const id = data && data.id;
     if (id) {
       const c = findClient(id);
