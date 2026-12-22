@@ -1075,16 +1075,16 @@ const ops = {
     if (data.photoBefore !== undefined) {
       const p = typeof data.photoBefore === 'string' ? data.photoBefore : '';
       if (p) {
-        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة قبل غير صالحة');
-        if (p.length > 120000) throw new HttpError(413, 'حجم صورة قبل كبير جدًا');
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة InBody غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة InBody كبير جدًا');
       }
       photoBefore = p;
     }
     if (data.photoAfter !== undefined) {
       const p = typeof data.photoAfter === 'string' ? data.photoAfter : '';
       if (p) {
-        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة بعد غير صالحة');
-        if (p.length > 120000) throw new HttpError(413, 'حجم صورة بعد كبير جدًا');
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة InBody غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة InBody كبير جدًا');
       }
       photoAfter = p;
     }
@@ -1204,10 +1204,10 @@ const ops = {
     const plan = nutritionTrainingView(targetClient.nutritionTraining);
     const kind = cleanStr(data && (data.photoType || data.kind), 20);
     if (kind === 'before') {
-      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة قبل محفوظة');
+      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة InBody محفوظة');
       plan.photoBefore = '';
     } else if (kind === 'after') {
-      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة بعد محفوظة');
+      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة InBody محفوظة');
       plan.photoAfter = '';
     } else if (kind === 'meal') {
       const index = toInt(data && data.mealIndex, 0, 7);
