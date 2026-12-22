@@ -152,18 +152,41 @@ function initializeDeletionLog() {
   saveDb();
 }
 
+function normalizeNutritionMeals(meals, count) {
+  const list = Array.isArray(meals) ? meals.slice(0, 8) : [];
+  const n = Math.max(0, Math.min(8, toInt(count, 0, 8) || 0));
+  return {
+    mealCount: n,
+    meals: Array.from({ length: n }, (_, index) => {
+      const item = list[index] && typeof list[index] === 'object' ? list[index] : {};
+      return {
+        text: typeof item.text === 'string' ? item.text : '',
+        photo: typeof item.photo === 'string' ? item.photo : '',
+      };
+    }),
+  };
+}
+
+function nutritionTrainingView(source) {
+  const nt = source && typeof source === 'object' ? source : {};
+  const normalized = normalizeNutritionMeals(nt.meals, nt.mealCount);
+  return {
+    nutrition: typeof nt.nutrition === 'string' ? nt.nutrition : '',
+    training: typeof nt.training === 'string' ? nt.training : '',
+    mealCount: normalized.mealCount,
+    meals: normalized.meals,
+    updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
+    updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
+  };
+}
+
 function initializeNutritionTraining() {
   const current = db.nutritionTraining;
-  if (current && typeof current === 'object' &&
-      typeof current.nutrition === 'string' && typeof current.training === 'string') return;
-  const src = current && typeof current === 'object' ? current : {};
-  db.nutritionTraining = {
-    nutrition: typeof src.nutrition === 'string' ? src.nutrition : '',
-    training: typeof src.training === 'string' ? src.training : '',
-    updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
-    updatedBy: typeof src.updatedBy === 'string' ? src.updatedBy : '',
-  };
-  saveDb();
+  const needsInit = !current || typeof current !== 'object' ||
+    typeof current.nutrition !== 'string' || typeof current.training !== 'string' ||
+    !Array.isArray(current.meals) || typeof current.mealCount !== 'number';
+  db.nutritionTraining = nutritionTrainingView(current);
+  if (needsInit) saveDb();
 }
 
 function saveDb() {
@@ -417,13 +440,7 @@ function stateFor(acc) {
     receptionists: db.receptionists.map((r) => ({ id: r.id, name: r.name, active: r.active !== false })),
     clients: visibleClients(acc).map((c) => clientView(c, acc)),
   };
-  const nt = db.nutritionTraining && typeof db.nutritionTraining === 'object' ? db.nutritionTraining : {};
-  state.nutritionTraining = {
-    nutrition: typeof nt.nutrition === 'string' ? nt.nutrition : '',
-    training: typeof nt.training === 'string' ? nt.training : '',
-    updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
-    updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
-  };
+  state.nutritionTraining = nutritionTrainingView(db.nutritionTraining);
   if (acc.role === 'manager' || acc.role === 'coach') {
     state.rotation = db.captains
       .map((captain, index) => ({
@@ -963,22 +980,49 @@ const ops = {
     if (acc.role !== 'manager' && acc.role !== 'coach') {
       throw new HttpError(403, 'تعديل النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
     }
-    const current = db.nutritionTraining && typeof db.nutritionTraining === 'object' ? db.nutritionTraining : {};
-    const nutrition = data.nutrition === undefined ? (current.nutrition || '') : cleanStr(data.nutrition, 20000);
-    const training = data.training === undefined ? (current.training || '') : cleanStr(data.training, 20000);
+    const current = nutritionTrainingView(db.nutritionTraining);
+    let nutrition = data.nutrition === undefined ? current.nutrition : cleanStr(data.nutrition, 20000);
+    const training = data.training === undefined ? current.training : cleanStr(data.training, 20000);
+    let mealCount = current.mealCount;
+    let meals = current.meals;
+    if (data.mealCount !== undefined) {
+      const n = toInt(data.mealCount, 0, 8);
+      if (n === null) throw new HttpError(400, 'عدد الوجبات يجب أن يكون من 1 إلى 8');
+      mealCount = n;
+    }
+    if (data.meals !== undefined) {
+      if (!Array.isArray(data.meals) || data.meals.length > 8) {
+        throw new HttpError(400, 'بيانات الوجبات غير صالحة');
+      }
+      let totalPhotoChars = 0;
+      meals = data.meals.map((item) => {
+        const src = item && typeof item === 'object' ? item : {};
+        const text = cleanStr(src.text, 3000);
+        const photo = typeof src.photo === 'string' ? src.photo : '';
+        if (photo) {
+          if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)) {
+            throw new HttpError(400, 'صورة الوجبة غير صالحة');
+          }
+          if (photo.length > 120000) throw new HttpError(413, 'حجم صورة الوجبة كبير جدًا');
+          totalPhotoChars += photo.length;
+        }
+        return { text, photo };
+      });
+      if (totalPhotoChars > 700000) throw new HttpError(413, 'الحجم الإجمالي لصور الوجبات كبير جدًا');
+      if (data.mealCount === undefined) mealCount = Math.min(8, meals.length);
+      nutrition = data.nutrition === undefined ? '' : nutrition;
+    }
+    const normalized = normalizeNutritionMeals(meals, mealCount);
     db.nutritionTraining = {
       nutrition,
       training,
+      mealCount: normalized.mealCount,
+      meals: normalized.meals,
       updatedAt: new Date().toISOString(),
       updatedBy: acc.name,
     };
     saveDb();
-    return {
-      nutrition,
-      training,
-      updatedAt: db.nutritionTraining.updatedAt,
-      updatedBy: acc.name,
-    };
+    return { ...db.nutritionTraining };
   },
 
   /* --------------------------------------------------------- settings */

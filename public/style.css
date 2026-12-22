@@ -658,9 +658,47 @@ input.chip-select[type="date"] {
 }
 .plans-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .plans-actions .btn { width: auto; min-width: 180px; }
+.meal-count-field { margin-bottom: 2px; }
+.meal-count-field select {
+  width: 100%; padding: 11px 13px; border: 1.5px solid var(--line); border-radius: 12px;
+  background: var(--card-2); color: var(--ink); outline: none;
+}
+.meal-count-field select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22); }
+.meal-list { display: grid; gap: 10px; }
+.meal-card {
+  padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card-2); display: grid; gap: 9px;
+}
+.meal-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.meal-card-head strong { font-size: 13.5px; color: var(--brand-2); }
+.meal-card textarea {
+  width: 100%; min-height: 82px; padding: 10px 12px;
+  border: 1.5px solid var(--line); border-radius: 10px;
+  background: var(--card); color: var(--ink); outline: none; resize: vertical; line-height: 1.6;
+}
+.meal-card textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18); }
+.meal-photo-add { position: relative; overflow: hidden; margin: 0; }
+.meal-photo-add input {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; font-size: 0;
+}
+.meal-photo-preview { display: flex; align-items: flex-end; gap: 9px; flex-wrap: wrap; }
+.meal-photo-preview img {
+  display: block; max-width: 100%; max-height: 150px; border-radius: 10px;
+  border: 1px solid var(--line); object-fit: contain;
+}
+.meal-read-card .plan-content { min-height: 0; }
+.meal-read-photo {
+  display: block; max-width: 100%; max-height: 220px; border-radius: 10px;
+  border: 1px solid var(--line); object-fit: contain;
+}
+.meal-empty {
+  padding: 18px 12px; text-align: center; color: var(--muted); font-size: 13px;
+  border: 1px dashed var(--line); border-radius: 12px; background: var(--card-2);
+}
 @media (max-width: 760px) {
   .plans-grid { grid-template-columns: 1fr; }
-  .plan-box textarea { min-height: 220px; }
+  .plan-box > textarea { min-height: 220px; }
   .plans-actions .btn { width: 100%; }
 }
 

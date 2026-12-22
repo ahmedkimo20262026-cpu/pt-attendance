@@ -1142,6 +1142,37 @@ function compressFloorPhoto(file) {
   });
 }
 
+function compressMealPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذرت قراءة الصورة من الجهاز'));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error('تعذر فتح الصورة المختارة'));
+      image.onload = () => {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        if (!context) { reject(new Error('تعذر تجهيز الصورة في هذا المتصفح')); return; }
+        try {
+          for (const [maxSide, quality] of [[520, 0.68], [440, 0.58], [360, 0.5], [300, 0.45], [260, 0.4]]) {
+            const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const photo = canvas.toDataURL('image/jpeg', quality);
+            if (photo.length <= 75000) { resolve(photo); return; }
+          }
+          reject(new Error('حجم الصورة كبير جدًا؛ اختر صورة أصغر'));
+        } catch (error) {
+          reject(new Error('تعذر ضغط الصورة؛ جرّب صورة أخرى'));
+        }
+      };
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function selectFloorFormReport() {
   const form = document.getElementById('floorReportForm');
   if (!form) return;
@@ -1303,22 +1334,102 @@ function floorHtml() {
   return S.me.role === 'manager' ? floorManagerHtml() : floorCoachHtml();
 }
 
+function parsePlanMeals(nt) {
+  let mealCount = Number(nt.mealCount) || 0;
+  let meals = Array.isArray(nt.meals) ? nt.meals.slice(0, 8) : [];
+  if (!mealCount && nt.nutrition) {
+    mealCount = 1;
+    meals = [{ text: nt.nutrition, photo: '' }];
+  }
+  mealCount = Math.max(0, Math.min(8, mealCount));
+  return { mealCount, meals };
+}
+
+function mealCountOptionsHtml(selected) {
+  const labels = ['', 'وجبة واحدة', 'وجبتان', '3 وجبات', '4 وجبات', '5 وجبات', '6 وجبات', '7 وجبات', '8 وجبات'];
+  let out = '<option value="">اختر عدد الوجبات</option>';
+  for (let i = 1; i <= 8; i++) {
+    out += `<option value="${i}" ${selected === i ? 'selected' : ''}>${labels[i]}</option>`;
+  }
+  return out;
+}
+
+function mealPhotoPreviewHtml(photo, index) {
+  if (!photo) return '';
+  return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="صورة وجبة ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">إزالة الصورة</button></div>`;
+}
+
+function mealBoxHtml(index, meal) {
+  const text = meal && typeof meal.text === 'string' ? meal.text : '';
+  const photo = meal && typeof meal.photo === 'string' ? meal.photo : '';
+  return `
+    <div class="meal-card" data-meal-index="${index}">
+      <div class="meal-card-head">
+        <strong>وجبة ${index + 1}</strong>
+        <label class="btn xs outline meal-photo-add">📷 إضافة صورة<input type="file" accept="image/*" data-meal-photo="${index}"></label>
+      </div>
+      <textarea data-meal-text="${index}" rows="3" maxlength="3000" placeholder="اكتب تفاصيل الوجبة: المكونات، الكميات، البدائل...">${esc(text)}</textarea>
+      <input type="hidden" data-meal-photo-data="${index}" value="${esc(photo)}">
+      <div class="meal-photo-preview-slot">${mealPhotoPreviewHtml(photo, index)}</div>
+    </div>`;
+}
+
+function mealBoxesHtml(count, existing) {
+  if (!count) return '<div class="meal-empty">اختر عدد الوجبات أولًا لتظهر مربعات الوجبات هنا.</div>';
+  const list = existing || [];
+  let html = '';
+  for (let i = 0; i < count; i++) html += mealBoxHtml(i, list[i] || { text: '', photo: '' });
+  return html;
+}
+
+function captureMealBoxes() {
+  const container = document.getElementById('mealBoxes');
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('.meal-card')).map((card) => {
+    const textEl = card.querySelector('[data-meal-text]');
+    const photoEl = card.querySelector('[data-meal-photo-data]');
+    return {
+      text: textEl ? textEl.value : '',
+      photo: photoEl ? photoEl.value : '',
+    };
+  });
+}
+
+function mealsReadHtml(nt) {
+  const parsed = parsePlanMeals(nt);
+  if (!parsed.mealCount) return '<span class="muted">لم تتم إضافة وجبات بعد.</span>';
+  return `<div class="meal-list">${Array.from({ length: parsed.mealCount }, (_, index) => {
+    const meal = parsed.meals[index] || { text: '', photo: '' };
+    return `
+      <div class="meal-card meal-read-card">
+        <div class="meal-card-head"><strong>وجبة ${index + 1}</strong></div>
+        ${meal.photo ? `<img class="meal-read-photo" src="${esc(meal.photo)}" alt="صورة وجبة ${index + 1}">` : ''}
+        <div class="plan-content meal-read-text">${meal.text ? esc(meal.text) : '<span class="muted">بدون تفاصيل</span>'}</div>
+      </div>`;
+  }).join('')}</div>`;
+}
+
 function plansHtml() {
   const nt = (S.state && S.state.nutritionTraining) || {};
   const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
   const updated = nt.updatedAt
     ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
     : '';
+  const parsed = parsePlanMeals(nt);
   if (canEdit) {
     return `
       <div class="card plans-panel">
         <div class="card-title">النظام الغذائي والنظام التدريبي</div>
-        <div class="note" style="margin-bottom:12px">اكتب النظامين ثم اضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
+        <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، ثم اضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
         <form id="plansForm">
           <div class="plans-grid">
             <section class="plan-box nutrition">
               <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
-              <textarea id="planNutrition" name="nutrition" maxlength="20000" placeholder="اكتب النظام الغذائي هنا: الوجبات، الكميات، مواعيد الأكل، التعليمات...">${esc(nt.nutrition || '')}</textarea>
+              <div class="field meal-count-field">
+                <label for="mealCount">عدد الوجبات</label>
+                <select id="mealCount" name="mealCount">${mealCountOptionsHtml(parsed.mealCount)}</select>
+              </div>
+              <div id="mealBoxes" class="meal-list">${mealBoxesHtml(parsed.mealCount, parsed.meals)}</div>
             </section>
             <section class="plan-box training">
               <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
@@ -1337,7 +1448,7 @@ function plansHtml() {
     <div class="plans-grid">
       <section class="card plan-box nutrition">
         <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
-        <div class="plan-content">${nt.nutrition ? esc(nt.nutrition) : '<span class="muted">لم تتم إضافة نظام غذائي بعد.</span>'}</div>
+        ${mealsReadHtml(nt)}
       </section>
       <section class="card plan-box training">
         <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
@@ -1771,16 +1882,67 @@ function wireInputs() {
     plansForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const btn = document.getElementById('plansSaveButton');
-      const nutrition = document.getElementById('planNutrition').value;
       const training = document.getElementById('planTraining').value;
+      const mealCountSelect = document.getElementById('mealCount');
+      const mealCount = mealCountSelect
+        ? Math.max(0, Math.min(8, parseInt(mealCountSelect.value, 10) || 0)) : 0;
+      const meals = captureMealBoxes().slice(0, mealCount);
       if (btn) btn.disabled = true;
       try {
-        await api('nutritionTraining.save', { nutrition, training });
+        await api('nutritionTraining.save', { nutrition: '', training, mealCount, meals });
         toast('تم حفظ النظام الغذائي والتدريبي', 'ok');
         await refresh();
       } catch (error) {
         toast(error.message || 'تعذر حفظ النظام الغذائي والتدريبي', 'err');
         if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  const mealCountSelect = document.getElementById('mealCount');
+  if (mealCountSelect) {
+    mealCountSelect.addEventListener('change', () => {
+      const boxes = document.getElementById('mealBoxes');
+      if (!boxes) return;
+      const existing = captureMealBoxes();
+      const count = Math.max(0, Math.min(8, parseInt(mealCountSelect.value, 10) || 0));
+      boxes.innerHTML = mealBoxesHtml(count, existing);
+    });
+  }
+  const mealBoxes = document.getElementById('mealBoxes');
+  if (mealBoxes) {
+    mealBoxes.addEventListener('change', async (event) => {
+      const input = event.target.closest('input[data-meal-photo]');
+      if (!input) return;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!file.type || file.type.indexOf('image/') !== 0) {
+        toast('اختر ملف صورة صالحًا', 'err');
+        input.value = '';
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        toast('حجم الصورة أكبر من 15 ميجابايت. اختر صورة أصغر', 'err');
+        input.value = '';
+        return;
+      }
+      const card = input.closest('.meal-card');
+      const index = card ? Number(card.dataset.mealIndex) : 0;
+      input.disabled = true;
+      try {
+        const photo = await compressMealPhoto(file);
+        if (card) {
+          const hidden = card.querySelector('[data-meal-photo-data]');
+          if (hidden) hidden.value = photo;
+          const slot = card.querySelector('.meal-photo-preview-slot');
+          if (slot) slot.innerHTML = mealPhotoPreviewHtml(photo, index);
+        }
+        toast('تم إرفاق صورة الوجبة', 'ok');
+      } catch (error) {
+        toast(error.message || 'تعذر تجهيز الصورة', 'err');
+      } finally {
+        input.disabled = false;
+        input.value = '';
       }
     });
   }
@@ -2105,6 +2267,16 @@ root.addEventListener('click', async (e) => {
         rotationRows[0].querySelector('[data-rotation-move="up"]').disabled = true;
         rotationRows[rotationRows.length - 1].querySelector('[data-rotation-move="down"]').disabled = true;
       }
+      return;
+    }
+
+    if (act === 'remove-meal-photo') {
+      const card = t.closest('.meal-card');
+      if (!card) return;
+      const hidden = card.querySelector('[data-meal-photo-data]');
+      if (hidden) hidden.value = '';
+      const slot = card.querySelector('.meal-photo-preview-slot');
+      if (slot) slot.innerHTML = '';
       return;
     }
 
