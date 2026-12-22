@@ -192,6 +192,8 @@ function nutritionTrainingView(source) {
   const nt = source && typeof source === 'object' ? source : {};
   const normalized = normalizeNutritionMeals(nt.meals, nt.mealCount);
   return {
+    clientId: typeof nt.clientId === 'string' ? nt.clientId : '',
+    nutritionDate: typeof nt.nutritionDate === 'string' ? nt.nutritionDate : '',
     nutrition: typeof nt.nutrition === 'string' ? nt.nutrition : '',
     training: typeof nt.training === 'string' ? nt.training : '',
     calories: typeof nt.calories === 'string' ? nt.calories : '',
@@ -199,6 +201,9 @@ function nutritionTrainingView(source) {
     carbs: typeof nt.carbs === 'string' ? nt.carbs : '',
     fats: typeof nt.fats === 'string' ? nt.fats : '',
     captainNotes: typeof nt.captainNotes === 'string' ? nt.captainNotes : '',
+    resultsNotes: typeof nt.resultsNotes === 'string' ? nt.resultsNotes : '',
+    photoBefore: typeof nt.photoBefore === 'string' ? nt.photoBefore : '',
+    photoAfter: typeof nt.photoAfter === 'string' ? nt.photoAfter : '',
     mealCount: normalized.mealCount,
     meals: normalized.meals,
     trainingType: ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
@@ -446,6 +451,7 @@ function clientView(c, acc) {
   } else {
     out.attRec = c.attRec || [];
   }
+  out.nutritionTraining = c.nutritionTraining ? nutritionTrainingView(c.nutritionTraining) : null;
   return out;
 }
 
@@ -1009,7 +1015,13 @@ const ops = {
     if (acc.role !== 'manager' && acc.role !== 'coach') {
       throw new HttpError(403, 'تعديل النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
     }
-    const current = nutritionTrainingView(db.nutritionTraining);
+    const targetClientId = cleanStr(data.clientId, 40);
+    if (!targetClientId) throw new HttpError(400, 'اختر العميل أولاً');
+    const targetClient = findClient(targetClientId);
+    if (acc.role === 'coach' && targetClient.captainId !== acc.refId) {
+      throw new HttpError(403, 'غير مصرح لك بحفظ نظام لعميل غير تابع لك');
+    }
+    const current = nutritionTrainingView(targetClient.nutritionTraining || {});
     let nutrition = data.nutrition === undefined ? current.nutrition : cleanStr(data.nutrition, 20000);
     let training = data.training === undefined ? current.training : cleanStr(data.training, 20000);
     let calories = data.calories === undefined ? current.calories : cleanStr(data.calories, 100);
@@ -1017,6 +1029,28 @@ const ops = {
     let carbs = data.carbs === undefined ? current.carbs : cleanStr(data.carbs, 100);
     let fats = data.fats === undefined ? current.fats : cleanStr(data.fats, 100);
     let captainNotes = data.captainNotes === undefined ? current.captainNotes : cleanStr(data.captainNotes, 2000);
+    let nutritionDate = data.nutritionDate === undefined
+      ? current.nutritionDate
+      : (isIsoDate(data.nutritionDate) ? data.nutritionDate : '');
+    let resultsNotes = data.resultsNotes === undefined ? current.resultsNotes : cleanStr(data.resultsNotes, 5000);
+    let photoBefore = current.photoBefore;
+    let photoAfter = current.photoAfter;
+    if (data.photoBefore !== undefined) {
+      const p = typeof data.photoBefore === 'string' ? data.photoBefore : '';
+      if (p) {
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة قبل غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة قبل كبير جدًا');
+      }
+      photoBefore = p;
+    }
+    if (data.photoAfter !== undefined) {
+      const p = typeof data.photoAfter === 'string' ? data.photoAfter : '';
+      if (p) {
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw new HttpError(400, 'صورة بعد غير صالحة');
+        if (p.length > 120000) throw new HttpError(413, 'حجم صورة بعد كبير جدًا');
+      }
+      photoAfter = p;
+    }
 
     let mealCount = current.mealCount;
     let meals = current.meals;
@@ -1061,17 +1095,22 @@ const ops = {
       if (!data.trainingDays || typeof data.trainingDays !== 'object') {
         throw new HttpError(400, 'بيانات النظام التدريبي غير صالحة');
       }
-      trainingDays = {
-        push: cleanStr(data.trainingDays.push, 5000),
-        pull: cleanStr(data.trainingDays.pull, 5000),
-        leg: cleanStr(data.trainingDays.leg, 5000),
-        upper: cleanStr(data.trainingDays.upper, 5000),
-        lower: cleanStr(data.trainingDays.lower, 5000),
-        fullBody: cleanStr(data.trainingDays.fullBody, 5000),
-        custom: cleanStr(data.trainingDays.custom, 5000),
-      };
+      const dayKeys = ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'custom'];
+      const nextDays = {};
+      dayKeys.forEach((key) => {
+        nextDays[key] = data.trainingDays[key] === undefined
+          ? (current.trainingDays[key] || '')
+          : cleanStr(data.trainingDays[key], 5000);
+        nextDays[key + 'Date'] = data.trainingDays[key + 'Date'] === undefined
+          ? (current.trainingDays[key + 'Date'] || '')
+          : (isIsoDate(data.trainingDays[key + 'Date']) ? data.trainingDays[key + 'Date'] : '');
+      });
+      trainingDays = nextDays;
     }
-    db.nutritionTraining = {
+    if (!trainingType) trainingDays = normalizeTrainingDays({});
+    const plan = {
+      clientId: targetClient.id,
+      nutritionDate,
       nutrition,
       training,
       calories,
@@ -1079,6 +1118,9 @@ const ops = {
       carbs,
       fats,
       captainNotes,
+      resultsNotes,
+      photoBefore,
+      photoAfter,
       mealCount: normalized.mealCount,
       meals: normalized.meals,
       trainingType,
@@ -1086,8 +1128,9 @@ const ops = {
       updatedAt: new Date().toISOString(),
       updatedBy: acc.name,
     };
+    targetClient.nutritionTraining = plan;
     saveDb();
-    return { ...db.nutritionTraining };
+    return { ...plan };
   },
 
   /* --------------------------------------------------------- settings */
@@ -1309,27 +1352,59 @@ function recordAccountActivity(acc, op, data, result) {
 /* ------------------------------------------------------------------ routing */
 async function handleApi(req, res, url) {
   if (url.pathname === '/api/analyze-inbody') {
-    if (!process.env.GEMINI_API_KEY) return sendJson(res, 500, { error: 'API Key غير مهيأ' });
-    const body = await new Promise((resolve) => {
-      let b = '';
-      req.on('data', (c) => b += c);
-      req.on('end', () => resolve(JSON.parse(b)));
-    });
-    const { imageBase64 } = body;
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: "قم بتحليل صورة الـ InBody هذه واستخرج النتائج التالية: الوزن، نسبة الدهون، الكتلة العضلية، وأي ملاحظات أخرى مهمة. أجب باللغة العربية." },
-            { inline_data: { mime_type: "image/jpeg", data: imageBase64.split(',')[1] } }
-          ]
-        }]
-      })
-    });
-    const j = await r.json();
-    return sendJson(res, 200, { result: j.candidates[0].content.parts[0].text });
+    try {
+      const key = process.env.GEMINI_API_KEY;
+      if (!key) return sendJson(res, 500, { error: 'API Key غير مهيأ' });
+      const body = parseJsonBody(await readBody(req));
+      let raw = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+      let mime = 'image/jpeg';
+      const dataUrl = /^data:([^;,]+);base64,(.*)$/s.exec(raw);
+      if (dataUrl) {
+        mime = dataUrl[1] || mime;
+        raw = dataUrl[2] || '';
+      }
+      if (!raw) return sendJson(res, 400, { error: 'الصورة مطلوبة' });
+      const models = [];
+      if (process.env.GEMINI_MODEL) models.push(process.env.GEMINI_MODEL);
+      ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'].forEach((m) => {
+        if (!models.includes(m)) models.push(m);
+      });
+      let lastError = 'فشل تحليل الصورة';
+      for (const model of models) {
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: 'قم بتحليل صورة الـ InBody هذه واستخرج النتائج التالية: الوزن، نسبة الدهون، الكتلة العضلية، وأي ملاحظات أخرى مهمة. أجب باللغة العربية.' },
+                  { inline_data: { mime_type: mime, data: raw } },
+                ],
+              }],
+            }),
+          });
+          let j = {};
+          try { j = await r.json(); } catch (e) { j = {}; }
+          if (!r.ok) {
+            lastError = (j.error && j.error.message) || ('خطأ من خدمة التحليل (' + r.status + ')');
+            continue;
+          }
+          const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+          const text = parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n').trim();
+          if (!text) {
+            lastError = 'لم يتم استخراج نتائج من الصورة';
+            continue;
+          }
+          return sendJson(res, 200, { result: text });
+        } catch (err) {
+          lastError = err && err.message ? err.message : 'فشل تحليل الصورة';
+        }
+      }
+      return sendJson(res, 502, { error: lastError });
+    } catch (err) {
+      return sendJson(res, err && err.status ? err.status : 500, { error: (err && err.message) || 'حدث خطأ أثناء التحليل' });
+    }
   }
 
   // Existing handleApi code...

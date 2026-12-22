@@ -113,6 +113,7 @@ const S = {
   cmpTo: '',
   cmpCap: 'all',
   cmpStatus: 'all',
+  plansClientId: '',
   loginRole: 'coach',
   loginName: '',
   lastSync: '',
@@ -567,6 +568,7 @@ function go(view, params) {
   S.view = view;
   S.params = params || {};
   if (view === 'clients') S.q = '';
+  if (view === 'plans' && params && params.id) S.plansClientId = params.id;
   render();
   if (view === 'floor') loadFloorScreen();
   window.scrollTo(0, 0);
@@ -768,6 +770,7 @@ function clientCardHtml(c) {
   const pct = total ? Math.min(100, Math.round((att / total) * 100)) : 0;
   const due = dueOf(c);
   const canSeeMoney = S.me.role === 'manager' || S.me.role === 'coach';
+  const plan = c.nutritionTraining;
 
   return `
     <div class="row open" data-act="open-client" data-id="${c.id}">
@@ -783,6 +786,7 @@ function clientCardHtml(c) {
           ${c.subStart ? ' · اشترك ' + dateValue(fmtShort(c.subStart)) : ''}
           ${c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}
         </div>
+        ${plan ? `<div class="plan-badges">${planBadgesHtml(plan)}</div>` : ''}
         ${total ? `<div class="bar"><i class="${att > total ? 'over' : att / total > 0.85 ? 'warn' : ''}" style="width:${pct}%"></i></div>` : ''}
         <div class="row-sub" style="margin-top:4px">
           ${total ? `جلسات: ${att} من ${total} · متبقى ${remainingSessions(c)}` : 'بدون تحديد جلسات'}
@@ -828,6 +832,8 @@ function clientHtml() {
       <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">جلسات متبقية</div></div>
       <div class="stat ${showMoney && due > 0 ? 'red' : ''}"><div class="n">${showMoney ? (due > 0 ? money(due) : '0') : '—'}</div><div class="l">${showMoney ? 'متبقى مبلغ' : 'المبلغ للإدارة'}</div></div>
     </div>
+
+    ${clientPlanHtml(c)}
 
     <div class="card">
       <div class="card-title">الاشتراك والجلسات <span class="spacer"></span>
@@ -1359,6 +1365,86 @@ function mealPhotoPreviewHtml(photo, index) {
   return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="صورة وجبة ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">إزالة الصورة</button></div>`;
 }
 
+function planBadgesHtml(nt) {
+  const badges = [];
+  const meals = Array.isArray(nt.meals) ? nt.meals : [];
+  const days = nt.trainingDays && typeof nt.trainingDays === 'object' ? nt.trainingDays : {};
+  const hasNutrition = !!(nt.nutrition || Number(nt.mealCount) > 0 ||
+    meals.some((m) => m && (m.text || m.photo || m.date)) ||
+    nt.calories || nt.protein || nt.carbs || nt.fats || nt.nutritionDate);
+  const hasTraining = !!(nt.training || nt.trainingType ||
+    Object.keys(days).some((k) => typeof days[k] === 'string' && days[k]));
+  const hasResults = !!(nt.resultsNotes || nt.photoBefore || nt.photoAfter);
+  if (hasNutrition) badges.push('<span class="badge green">🥗 نظام غذائي</span>');
+  if (hasTraining) badges.push('<span class="badge blue">🏋️ نظام تدريبي</span>');
+  if (hasResults) badges.push('<span class="badge amber">📊 نتائج</span>');
+  if (!badges.length) badges.push('<span class="badge gray">📋 نظام محفوظ</span>');
+  if (nt.nutritionDate) badges.push(`<span class="badge gray">📅 ${esc(nt.nutritionDate)}</span>`);
+  return badges.join('');
+}
+
+function planResultsReadHtml(nt) {
+  const notes = typeof nt.resultsNotes === 'string' ? nt.resultsNotes : '';
+  const before = typeof nt.photoBefore === 'string' ? nt.photoBefore : '';
+  const after = typeof nt.photoAfter === 'string' ? nt.photoAfter : '';
+  if (!notes && !before && !after) return '';
+  return `
+    <div class="client-plan-results">
+      <div class="plan-box-head" style="margin-top:14px"><span class="plan-ico">📊</span><h3>النتائج</h3></div>
+      ${notes ? `<div class="plan-content" style="margin-top:8px">${esc(notes)}</div>` : ''}
+      ${before || after ? `<div class="plans-grid" style="margin-top:10px">
+        ${before ? `<div class="plan-box"><span class="badge green" style="align-self:flex-start">صورة قبل</span><img class="meal-read-photo" src="${esc(before)}" alt="صورة قبل"></div>` : ''}
+        ${after ? `<div class="plan-box"><span class="badge blue" style="align-self:flex-start">صورة بعد</span><img class="meal-read-photo" src="${esc(after)}" alt="صورة بعد"></div>` : ''}
+      </div>` : ''}
+    </div>`;
+}
+
+function clientPlanHtml(c) {
+  const nt = c.nutritionTraining;
+  const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
+  const editBtn = canEdit
+    ? `<button class="btn xs outline" data-act="edit-plan" data-id="${esc(c.id)}">${nt ? 'تعديل النظام' : 'إضافة نظام'}</button>`
+    : '';
+  if (!nt) {
+    return `
+      <div class="card client-plan-card">
+        <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${editBtn}</div>
+        <div class="note">لم يتم حفظ نظام غذائي أو تدريبي لهذا العميل بعد.</div>
+      </div>`;
+  }
+  const updated = nt.updatedAt
+    ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
+    : '';
+  const macros = [
+    nt.calories ? `السعرات: ${esc(nt.calories)}` : '',
+    nt.protein ? `البروتين: ${esc(nt.protein)}` : '',
+    nt.carbs ? `الكربوهيدرات: ${esc(nt.carbs)}` : '',
+    nt.fats ? `الدهون: ${esc(nt.fats)}` : '',
+  ].filter(Boolean);
+  return `
+    <div class="card client-plan-card">
+      <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${editBtn}</div>
+      <div class="row-sub" style="margin-bottom:10px">
+        ${nt.nutritionDate ? `تاريخ النظام: ${esc(nt.nutritionDate)}` : ''}
+        ${nt.nutritionDate && updated ? ' · ' : ''}
+        ${updated}
+      </div>
+      <div class="plans-grid">
+        <section class="plan-box nutrition">
+          <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+          ${macros.length ? `<div class="plan-badges">${macros.map((b) => `<span class="badge gray">${b}</span>`).join('')}</div>` : ''}
+          ${mealsReadHtml(nt)}
+          ${nt.captainNotes ? `<div class="plan-content">${esc(nt.captainNotes)}</div>` : ''}
+        </section>
+        <section class="plan-box training">
+          <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+          ${trainingReadHtml(nt)}
+        </section>
+      </div>
+      ${planResultsReadHtml(nt)}
+    </div>`;
+}
+
 function mealBoxHtml(index, meal) {
   const text = meal && typeof meal.text === 'string' ? meal.text : '';
   const photo = meal && typeof meal.photo === 'string' ? meal.photo : '';
@@ -1516,111 +1602,114 @@ function trainingReadHtml(nt) {
 }
 
 function plansHtml() {
-  const nt = (S.state && S.state.nutritionTraining) || {};
   const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
+  const list = clients();
+  if (S.plansClientId && !list.some((c) => c.id === S.plansClientId)) S.plansClientId = '';
+  const chosenId = S.plansClientId || '';
+  const client = chosenId ? list.find((c) => c.id === chosenId) : null;
+  const nt = (client && client.nutritionTraining) || {};
   const updated = nt.updatedAt
     ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
     : '';
   const parsed = parsePlanMeals(nt);
   const trainingPlan = parseTrainingPlan(nt);
-  if (canEdit) {
-    console.log("Rendering plans form..."); // للتأكد أن الكود يعمل
+  const selectorHtml = `
+    <div class="field" style="margin-bottom:12px">
+      <label for="planClientSelect">العميل</label>
+      <select id="planClientSelect" class="chip-select" style="width:100%">
+        <option value="">— اختر العميل —</option>
+        ${list.map((c) => `<option value="${esc(c.id)}" ${chosenId === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.code || 'بدون كود')})</option>`).join('')}
+      </select>
+    </div>`;
+
+  if (!canEdit) {
     return `
       <div class="card plans-panel">
         <div class="card-title">النظام الغذائي والنظام التدريبي</div>
-          ${nt.clientId ? (function() {
-              const client = (S.state.clients || []).find(c => c.id === nt.clientId);
-              if (client) {
-                  return `<div class="field" style="margin-bottom:10px; border-bottom:1px solid var(--line); padding-bottom:5px;">
-                              <span style="color:var(--muted);">العميل:</span> 
-                              <strong>${esc(client.name)}</strong> (${esc(client.code || '—')})
-                           </div>`;
-              }
-              return '';
-          }()) : ''}
-        <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
-        <form id="plansForm">
-          <div class="plans-grid">
-            <section class="plan-box nutrition">
-              <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
-              <div class="field">
-                <label>العميل</label>
-                <select name="clientId">
-                  <option value="">— اختر عميل —</option>
-                  ${(S.state.clients || []).map(c => `
-                    <option value="${c.id}" ${nt.clientId === c.id ? 'selected' : ''}>
-                      ${esc(c.name)} (${esc(c.code || 'بدون كود')})
-                    </option>
-                  `).join('')}
-                </select>
-                <label>التاريخ</label><input type="date" name="nutritionDate" value="${esc(nt.nutritionDate || '')}">
-              </div>
-              <div class="field meal-count-field">
-                <label for="mealCount">عدد الوجبات</label>
-                <select id="mealCount" name="mealCount">${mealCountOptionsHtml(parsed.mealCount)}</select>
-              </div>
-              <div id="mealBoxes" class="meal-list">${mealBoxesHtml(parsed.mealCount, parsed.meals)}</div>
-              <div class="field"><label>السعرات</label><input name="calories" value="${esc(nt.calories || '')}"></div>
-              <div class="field"><label>البروتين</label><input name="protein" value="${esc(nt.protein || '')}"></div>
-              <div class="field"><label>الكربوهيدرات</label><input name="carbs" value="${esc(nt.carbs || '')}"></div>
-              <div class="field"><label>الدهون</label><input name="fats" value="${esc(nt.fats || '')}"></div>
-              <div class="field"><label>ملاحظات الكابتن</label><textarea name="captainNotes">${esc(nt.captainNotes || '')}</textarea></div>
-            </section>
-            <section class="plan-box training">
-              <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
-              <div class="field meal-count-field">
-                <label for="trainingType">النظام التدريبي</label>
-                <select id="trainingType" name="trainingType">${trainingTypeOptionsHtml(trainingPlan.type)}</select>
-              </div>
-              <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days, trainingPlan.dates)}</div>
-            </section>
-          </div>
-          <div class="plans-grid" style="margin-top:15px">
-             <section class="card plan-box">
-               <div class="plan-box-head"><h3>النتائج</h3></div>
-               <div class="field">
-                 <label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea>
-               </div>
-               <div class="field">
-                 <label>صورة قبل</label>
-                 <label class="btn xs outline">📷 رفع صورة
-                   <input type="file" accept="image/*" data-result-photo="before" style="display:none">
-                 </label>
-                 <input type="hidden" name="photoBefore" value="${esc(nt.photoBefore || '')}">
-                 <div class="result-photo-preview" data-result-photo-preview="before">${nt.photoBefore ? `<img src="${esc(nt.photoBefore)}" style="max-width:100%; height:auto;">` : ''}</div>
-               </div>
-               <div class="field">
-                 <label>صورة بعد</label>
-                 <label class="btn xs outline">📷 رفع صورة
-                   <input type="file" accept="image/*" data-result-photo="after" style="display:none">
-                 </label>
-                 <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
-                 <div class="result-photo-preview" data-result-photo-preview="after">${nt.photoAfter ? `<img src="${esc(nt.photoAfter)}" style="max-width:100%; height:auto;">` : ''}</div>
-               <div class="field" style="margin-top:15px;">
-                 <button class="btn" style="width:100%;" id="analyzeInbodyBtn">تحليل الصورة بذكاء اصطناعي</button>
-               </div>
-             </section>
-          </div>
-          <div class="plans-actions">
-            <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
-            ${updated ? `<span class="muted small">${updated}</span>` : ''}
-          </div>
-        </form>
+        ${selectorHtml}
+        <div class="note">للعرض فقط — التعديل متاح للمدير والكباتن.</div>
+      </div>
+      ${client
+        ? clientPlanHtml(client)
+        : `<div class="card"><div class="empty">اختر عميلًا لعرض نظامه الغذائي والتدريبي</div></div>`}`;
+  }
+
+  if (!client) {
+    return `
+      <div class="card plans-panel">
+        <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+        ${selectorHtml}
+        <div class="note">اختر العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء.</div>
       </div>`;
   }
+
   return `
-    <div class="note" style="margin-bottom:12px">للعرض فقط — التعديل متاح للمدير والكباتن.</div>
-    <div class="plans-grid">
-      <section class="card plan-box nutrition">
-        <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
-        ${mealsReadHtml(nt)}
-      </section>
-      <section class="card plan-box training">
-        <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
-        ${trainingReadHtml(nt)}
-      </section>
-    </div>
-    ${updated ? `<div class="note" style="margin-top:12px">${updated}</div>` : ''}`;
+    <div class="card plans-panel">
+      <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+      ${selectorHtml}
+      <div class="row-sub" style="margin-bottom:10px">العميل المحدد: <strong>${esc(client.name)}</strong> (${esc(client.code || '—')})</div>
+      <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. يتم حفظ النظام داخل ملف العميل ويظهر لكل الحسابات فورًا.</div>
+      <form id="plansForm">
+        <div class="plans-grid">
+          <section class="plan-box nutrition">
+            <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+            <div class="field">
+              <label>التاريخ</label><input type="date" name="nutritionDate" value="${esc(nt.nutritionDate || '')}">
+            </div>
+            <div class="field meal-count-field">
+              <label for="mealCount">عدد الوجبات</label>
+              <select id="mealCount" name="mealCount">${mealCountOptionsHtml(parsed.mealCount)}</select>
+            </div>
+            <div id="mealBoxes" class="meal-list">${mealBoxesHtml(parsed.mealCount, parsed.meals)}</div>
+            <div class="field"><label>السعرات</label><input name="calories" value="${esc(nt.calories || '')}"></div>
+            <div class="field"><label>البروتين</label><input name="protein" value="${esc(nt.protein || '')}"></div>
+            <div class="field"><label>الكربوهيدرات</label><input name="carbs" value="${esc(nt.carbs || '')}"></div>
+            <div class="field"><label>الدهون</label><input name="fats" value="${esc(nt.fats || '')}"></div>
+            <div class="field"><label>ملاحظات الكابتن</label><textarea name="captainNotes">${esc(nt.captainNotes || '')}</textarea></div>
+          </section>
+          <section class="plan-box training">
+            <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+            <div class="field meal-count-field">
+              <label for="trainingType">النظام التدريبي</label>
+              <select id="trainingType" name="trainingType">${trainingTypeOptionsHtml(trainingPlan.type)}</select>
+            </div>
+            <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days, trainingPlan.dates)}</div>
+          </section>
+        </div>
+        <div class="plans-grid" style="margin-top:15px">
+           <section class="card plan-box">
+             <div class="plan-box-head"><h3>النتائج</h3></div>
+             <div class="field">
+               <label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea>
+             </div>
+             <div class="field">
+               <label>صورة قبل</label>
+               <label class="btn xs outline">📷 رفع صورة
+                 <input type="file" accept="image/*" data-result-photo="before" style="display:none">
+               </label>
+               <input type="hidden" name="photoBefore" value="${esc(nt.photoBefore || '')}">
+               <div class="result-photo-preview" data-result-photo-preview="before">${nt.photoBefore ? `<img src="${esc(nt.photoBefore)}" style="max-width:100%; height:auto;">` : ''}</div>
+             </div>
+             <div class="field">
+               <label>صورة بعد</label>
+               <label class="btn xs outline">📷 رفع صورة
+                 <input type="file" accept="image/*" data-result-photo="after" style="display:none">
+               </label>
+               <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
+               <div class="result-photo-preview" data-result-photo-preview="after">${nt.photoAfter ? `<img src="${esc(nt.photoAfter)}" style="max-width:100%; height:auto;">` : ''}</div>
+             </div>
+             <div class="field" style="margin-top:15px;">
+               <button class="btn" type="button" style="width:100%;" id="analyzeInbodyBtn">تحليل الصورة بذكاء اصطناعي</button>
+               <div id="analyzeResult" class="analyze-result" style="display:none; margin-top:10px;"></div>
+             </div>
+           </section>
+        </div>
+        <div class="plans-actions">
+          <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
+          ${updated ? `<span class="muted small">${updated}</span>` : ''}
+        </div>
+      </form>
+    </div>`;
 }
 
 function activityHtml() {
@@ -2042,6 +2131,14 @@ function wireInputs() {
   const rs = document.getElementById('cmpStatus');
   if (rs) rs.addEventListener('change', () => { S.cmpStatus = rs.value; render(); });
 
+  const planClientSelect = document.getElementById('planClientSelect');
+  if (planClientSelect) {
+    planClientSelect.addEventListener('change', () => {
+      S.plansClientId = planClientSelect.value || '';
+      render();
+    });
+  }
+
   const plansForm = document.getElementById('plansForm');
   if (plansForm) {
     plansForm.addEventListener('change', async (event) => {
@@ -2079,37 +2176,58 @@ function wireInputs() {
     });
 
     plansForm.addEventListener('click', async (event) => {
-      if (event.target.id === 'analyzeInbodyBtn') {
-        const fileInputAfter = document.querySelector('input[data-result-photo="after"]');
-        const fileInputBefore = document.querySelector('input[data-result-photo="before"]');
-        const file = fileInputAfter.files[0] || fileInputBefore.files[0];
-        if (!file) {
-          toast('يرجى رفع صورة أولاً', 'err');
-          return;
+      const analyzeBtn = event.target.closest('#analyzeInbodyBtn');
+      if (!analyzeBtn) return;
+      event.preventDefault();
+      const resultBox = document.getElementById('analyzeResult');
+      const showResult = (text, isError) => {
+        if (!resultBox) return;
+        resultBox.style.display = 'block';
+        resultBox.className = 'analyze-result' + (isError ? ' err' : '');
+        resultBox.textContent = text;
+      };
+      const fileInputAfter = plansForm.querySelector('input[data-result-photo="after"]');
+      const fileInputBefore = plansForm.querySelector('input[data-result-photo="before"]');
+      const file = (fileInputAfter && fileInputAfter.files && fileInputAfter.files[0]) ||
+        (fileInputBefore && fileInputBefore.files && fileInputBefore.files[0]);
+      const storedPhoto = plansForm.querySelector('[name="photoAfter"]')?.value ||
+        plansForm.querySelector('[name="photoBefore"]')?.value || '';
+      if (!file && !storedPhoto) {
+        toast('يرجى رفع صورة أولاً', 'err');
+        return;
+      }
+      analyzeBtn.disabled = true;
+      showResult('جارٍ تحليل الصورة...', false);
+      try {
+        let imageData = storedPhoto;
+        if (file) {
+          imageData = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(String(e.target.result || ''));
+            reader.onerror = () => reject(new Error('تعذرت قراءة الصورة'));
+            reader.readAsDataURL(file);
+          });
         }
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const base64 = e.target.result.split(',')[1];
-          try {
-            const res = await fetch('/api/analyze-inbody', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ imageBase64: base64 })
-            });
-            const j = await res.json();
-            if (j.result) {
-              toast('النتيجة: ' + j.result, 'ok');
-              // Optionally fill the notes field or show in alert
-              // document.querySelector('textarea[name="resultsNotes"]').value = j.result;
-            } else {
-              toast('لا توجد نتائج', 'err');
-            }
-          } catch (err) {
-            console.error(err);
-            toast('حدث خطأ أثناء التحليل', 'err');
-          }
-        };
-        reader.readAsDataURL(file);
+        const res = await fetch('/api/analyze-inbody', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: imageData }),
+        });
+        let j = {};
+        try { j = await res.json(); } catch (e) { j = {}; }
+        if (!res.ok || j.error || !j.result) {
+          throw new Error(j.error || 'لم يتم استخراج نتائج من الصورة');
+        }
+        const notes = plansForm.querySelector('[name="resultsNotes"]');
+        if (notes) notes.value = j.result;
+        showResult(j.result, false);
+        toast('تم تحليل الصورة ووضع النتيجة في ملاحظات النتائج', 'ok');
+      } catch (err) {
+        console.error(err);
+        showResult(err.message || 'حدث خطأ أثناء التحليل', true);
+        toast(err.message || 'حدث خطأ أثناء التحليل', 'err');
+      } finally {
+        analyzeBtn.disabled = false;
       }
     });
 
@@ -2122,8 +2240,13 @@ function wireInputs() {
       const meals = captureMealBoxes().slice(0, mealCount);
       const trainingTypeSelect = document.getElementById('trainingType');
       const trainingType = trainingTypeSelect ? trainingTypeSelect.value : '';
+      const clientId = S.plansClientId || document.getElementById('planClientSelect')?.value || '';
+      if (!clientId) {
+        toast('اختر العميل أولاً', 'err');
+        return;
+      }
       const payload = {
-        clientId: plansForm.querySelector('[name="clientId"]')?.value || '',
+        clientId,
         nutritionDate: plansForm.querySelector('[name="nutritionDate"]')?.value || '',
         nutrition: '',
         mealCount,
@@ -2138,7 +2261,7 @@ function wireInputs() {
         photoBefore: plansForm.querySelector('[name="photoBefore"]')?.value || '',
         photoAfter: plansForm.querySelector('[name="photoAfter"]')?.value || '',
       };
-      if (trainingType) payload.trainingDays = captureTrainingBoxes();
+      payload.trainingDays = trainingType ? captureTrainingBoxes() : {};
       if (btn) btn.disabled = true;
       try {
         await api('nutritionTraining.save', payload);
@@ -2157,9 +2280,10 @@ function wireInputs() {
       const boxes = document.getElementById('trainingBoxes');
       if (!boxes) return;
       const hadBoxes = boxes.querySelectorAll('.training-day-card').length > 0;
-      const savedDays = parseTrainingPlan((S.state && S.state.nutritionTraining) || {}).days;
-      const existing = hadBoxes ? captureTrainingBoxes() : savedDays;
-      boxes.innerHTML = trainingBoxesHtml(trainingTypeSelect.value, existing);
+      const selectedClient = clients().find((c) => c.id === S.plansClientId);
+      const savedPlan = parseTrainingPlan((selectedClient && selectedClient.nutritionTraining) || {});
+      const existing = hadBoxes ? captureTrainingBoxes() : Object.assign({}, savedPlan.days, savedPlan.dates);
+      boxes.innerHTML = trainingBoxesHtml(trainingTypeSelect.value, existing, existing);
     });
   }
 
@@ -2623,6 +2747,12 @@ root.addEventListener('click', async (e) => {
     if (act === 'add-client') { openClientModal(null); return; }
 
     if (act === 'edit-client') { openClientModal(clients().find((x) => x.id === t.dataset.id)); return; }
+
+    if (act === 'edit-plan') {
+      S.plansClientId = t.dataset.id || '';
+      go('plans', { id: S.plansClientId });
+      return;
+    }
 
     if (act === 'edit-money') { openMoneyModal(clients().find((x) => x.id === t.dataset.id)); return; }
 

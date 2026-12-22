@@ -688,6 +688,16 @@ input.chip-select[type="date"] {
   border: 1px solid var(--line); object-fit: contain;
 }
 .meal-read-card .plan-content { min-height: 0; }
+.plan-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.client-plan-card .plan-content { min-height: 0; }
+.client-plan-card .plan-box { padding: 0; }
+.result-photo-preview img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.analyze-result {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.8;
+  padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card-2); color: var(--ink);
+}
+.analyze-result.err { border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
 .meal-read-photo {
   display: block; max-width: 100%; max-height: 220px; border-radius: 10px;
   border: 1px solid var(--line); object-fit: contain;
