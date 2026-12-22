@@ -332,7 +332,7 @@ function openClientQrModal(c) {
     <div class="modal" style="text-align:center">
       <h3>باركود العميل — ${esc(c.name)}</h3>
       <img src="${qr}" alt="باركود العميل" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
-      <div class="note" style="margin:12px 0">مسح الباركود يفتح بيانات العميل وعدد الجلسات بدون صلاحية تعديل.</div>
+      <div class="note" style="margin:12px 0">مسح الباركود يفتح صفحة عرض النظام الغذائي والتدريبي وجلسات البرايفت للعميل (للاطلاع والمشاهدة فقط).</div>
       <div class="m-actions" style="justify-content:center">
         <a class="btn" href="${qr}" target="_blank" rel="noopener">فتح / تنزيل الباركود</a>
         <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
@@ -343,6 +343,125 @@ function openClientQrModal(c) {
   back.querySelector('[data-x="cancel"]').addEventListener('click', () => back.remove());
 }
 
+function normalizeWhatsAppPhone(phone) {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = '20' + digits.slice(1);
+  else if (digits.length === 10 && digits.startsWith('1')) digits = '20' + digits;
+  return digits;
+}
+
+function clientShareMessage(c) {
+  return `أهلاً ${c.name} 👋\nدي خطتك الغذائية والتدريبية وجلسات البرايفت الخاصة بيك للاطلاع والمشاهدة فقط:\n${clientPublicUrl(c.id)}`;
+}
+
+async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { /* fallback below */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+function openSendClientModal(c) {
+  if (!c) return;
+  const url = clientPublicUrl(c.id);
+  const message = clientShareMessage(c);
+  const waPhone = normalizeWhatsAppPhone(c.phone);
+  const waUrl = 'https://wa.me/' + (waPhone ? waPhone : '') + '?text=' + encodeURIComponent(message);
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal">
+      <h3>إرسال النظام وجلسات البرايفت — ${esc(c.name)}</h3>
+      <div class="note" style="margin-bottom:10px">هيتم إرسال رابط صفحة للعميل للاطلاع والمشاهدة فقط، بدون أي صلاحية تعديل.</div>
+      ${c.phone
+        ? `<div class="kv"><span class="k">هاتف العميل</span><span class="v" dir="ltr">${esc(c.phone)}</span></div>`
+        : `<div class="note" style="margin-bottom:10px">رقم الهاتف غير مسجل؛ يمكنك نسخ الرابط أو الرسالة وإرسالها يدويًا.</div>`}
+      <div class="field" style="margin-top:10px">
+        <label for="sendClientMessage">نص الرسالة</label>
+        <textarea id="sendClientMessage" readonly rows="4" style="min-height:110px">${esc(message)}</textarea>
+      </div>
+      <div class="field">
+        <label for="sendClientUrl">رابط الصفحة</label>
+        <input id="sendClientUrl" readonly value="${esc(url)}" style="direction:ltr">
+      </div>
+      <div class="m-actions" style="flex-wrap:wrap">
+        <a class="btn" id="sendClientWhatsApp" href="${esc(waUrl)}" target="_blank" rel="noopener">إرسال على واتساب</a>
+        <button class="btn outline" type="button" id="sendClientCopyMessage">نسخ الرسالة</button>
+        <button class="btn outline" type="button" id="sendClientCopyUrl">نسخ الرابط</button>
+        <a class="btn outline" href="${esc(url)}" target="_blank" rel="noopener">معاينة الصفحة</a>
+        <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
+      </div>
+    </div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  back.querySelector('[data-x="cancel"]').addEventListener('click', close);
+  back.querySelector('#sendClientCopyMessage').addEventListener('click', async () => {
+    const ok = await copyToClipboard(message);
+    toast(ok ? 'تم نسخ الرسالة' : 'تعذر نسخ الرسالة', ok ? 'ok' : 'err');
+  });
+  back.querySelector('#sendClientCopyUrl').addEventListener('click', async () => {
+    const ok = await copyToClipboard(url);
+    toast(ok ? 'تم نسخ الرابط' : 'تعذر نسخ الرابط', ok ? 'ok' : 'err');
+  });
+}
+
+function publicPlanHtml(nt) {
+  if (!nt || typeof nt !== 'object') {
+    return `<div class="card"><div class="card-title">النظام الغذائي والتدريبي</div><div class="note">لم يقم الكابتن بإضافة نظام غذائي أو تدريبي بعد.</div></div>`;
+  }
+  const updated = nt.updatedAt ? `آخر تحديث: ${localDateTime(nt.updatedAt)}` : '';
+  const macros = [
+    nt.calories ? `السعرات: ${esc(nt.calories)}` : '',
+    nt.protein ? `البروتين: ${esc(nt.protein)}` : '',
+    nt.carbs ? `الكربوهيدرات: ${esc(nt.carbs)}` : '',
+    nt.fats ? `الدهون: ${esc(nt.fats)}` : '',
+  ].filter(Boolean);
+  return `
+    <div class="card client-plan-card">
+      <div class="card-title">النظام الغذائي والتدريبي</div>
+      <div class="row-sub" style="margin-bottom:10px">
+        ${nt.nutritionDate ? `تاريخ النظام: ${esc(nt.nutritionDate)}` : ''}
+        ${nt.nutritionDate && updated ? ' · ' : ''}${updated}
+      </div>
+      <div class="plans-grid">
+        <section class="plan-box nutrition">
+          <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+          ${macros.length ? `<div class="plan-badges">${macros.map((b) => `<span class="badge gray">${b}</span>`).join('')}</div>` : ''}
+          ${mealsReadHtml(nt)}
+          ${nt.captainNotes ? `<div class="plan-content">${esc(nt.captainNotes)}</div>` : ''}
+        </section>
+        <section class="plan-box training">
+          <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+          ${trainingReadHtml(nt)}
+        </section>
+      </div>
+      ${planResultsReadHtml(nt)}
+    </div>`;
+}
+
 function renderPublicClient() {
   const c = S.publicClient;
   if (!c) {
@@ -350,18 +469,22 @@ function renderPublicClient() {
     return;
   }
   const progress = c.sessions ? Math.min(100, Math.round((c.attended / c.sessions) * 100)) : 0;
+  const attDates = Array.isArray(c.attDates) ? c.attDates : [];
+  const attendanceHtml = attDates.length
+    ? `<div class="chips">${attDates.map((d) => `<span class="chip">${dateValue(fmtShort(d))}</span>`).join('')}</div>`
+    : `<div class="note">لا يوجد حضور مسجل حتى الآن.</div>`;
   root.innerHTML = `
     <div class="login-wrap">
-      <div class="login-card" style="max-width:520px;text-align:right">
+      <div class="login-card" style="max-width:760px;text-align:right">
         <div style="text-align:center">
           <div class="brand-mark"><img src="/crossfit-oxygen.jpeg" alt="CrossFit Oxygen"></div>
           <h1>${esc(c.name)}</h1>
           <div class="sub">${esc(c.captainName || '—')} · كود ${esc(c.code || '—')}</div>
         </div>
         <div class="stats" style="grid-template-columns:repeat(3,1fr)">
-          <div class="stat"><div class="n">${c.sessions || 0}</div><div class="l">عدد الجلسات</div></div>
-          <div class="stat blue"><div class="n">${c.attended || 0}</div><div class="l">حضر</div></div>
-          <div class="stat ${c.remaining > 0 ? 'red' : ''}"><div class="n">${c.remaining || 0}</div><div class="l">الجلسات المتبقية</div></div>
+          <div class="stat"><div class="n">${c.sessions || 0}</div><div class="l">جلسات البرايفت</div></div>
+          <div class="stat blue"><div class="n">${c.attended || 0}</div><div class="l">عدد الحضور</div></div>
+          <div class="stat ${c.remaining > 0 ? 'red' : ''}"><div class="n">${c.remaining || 0}</div><div class="l">المتبقي</div></div>
         </div>
         <div class="card">
           <div class="card-title">بيانات الاشتراك</div>
@@ -372,7 +495,13 @@ function renderPublicClient() {
           <div class="kv"><span class="k">الحالة</span><span class="v">${c.active ? (c.subEnd && c.subEnd < todayStr() ? 'منتهي' : 'نشط') : 'ملغي'}</span></div>
           ${c.sessions ? `<div class="bar" style="margin-top:14px"><i class="${c.remaining === 0 ? 'over' : progress > 85 ? 'warn' : ''}" style="width:${progress}%"></i></div>` : ''}
         </div>
-        <div class="note" style="text-align:center">هذه الصفحة للعرض فقط ولا يمكن تعديل أي بيانات منها.</div>
+        <div class="card">
+          <div class="card-title">جلسات البرايفت</div>
+          <div class="row-sub" style="margin-bottom:10px">إجمالي الجلسات: <strong>${c.sessions || 0}</strong> · الحضور: <strong>${c.attended || 0}</strong> · المتبقي: <strong>${c.remaining || 0}</strong></div>
+          ${attendanceHtml}
+        </div>
+        ${publicPlanHtml(c.nutritionTraining)}
+        <div class="note" style="text-align:center">هذه الصفحة للاطلاع والمشاهدة فقط ولا يمكن تعديل أي بيانات منها.</div>
       </div>
     </div>`;
 }
@@ -824,7 +953,10 @@ function clientHtml() {
         ${isExpired(c) ? '<span class="badge" style="background:#fecaca;color:#b91c1c">منتهي الصلاحية</span>' : ''}
         ${c.active === false ? '<span class="badge" style="background:#e2e8f0;color:#475569">ملغي</span>' : ''}
       </div>
-      <button class="btn xs outline" data-act="open-client-qr" data-id="${c.id}" style="margin-top:10px">باركود العميل</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="btn xs outline" data-act="open-client-qr" data-id="${c.id}">باركود العميل</button>
+        <button class="btn xs outline" data-act="send-client" data-id="${c.id}">إرسال النظام وجلسات البرايفت</button>
+      </div>
     </div>
 
     <div class="stats">
@@ -1405,10 +1537,12 @@ function clientPlanHtml(c) {
   const editBtn = canEdit
     ? `<button class="btn xs outline" data-act="edit-plan" data-id="${esc(c.id)}">${nt ? 'تعديل النظام' : 'إضافة نظام'}</button>`
     : '';
+  const sendBtn = `<button class="btn xs outline" data-act="send-client" data-id="${esc(c.id)}">إرسال للعميل</button>`;
+  const headActions = `<span style="display:inline-flex;gap:6px;flex-wrap:wrap">${editBtn}${sendBtn}</span>`;
   if (!nt) {
     return `
       <div class="card client-plan-card">
-        <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${editBtn}</div>
+        <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${headActions}</div>
         <div class="note">لم يتم حفظ نظام غذائي أو تدريبي لهذا العميل بعد.</div>
       </div>`;
   }
@@ -1423,7 +1557,7 @@ function clientPlanHtml(c) {
   ].filter(Boolean);
   return `
     <div class="card client-plan-card">
-      <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${editBtn}</div>
+      <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${headActions}</div>
       <div class="row-sub" style="margin-bottom:10px">
         ${nt.nutritionDate ? `تاريخ النظام: ${esc(nt.nutritionDate)}` : ''}
         ${nt.nutritionDate && updated ? ' · ' : ''}
@@ -1706,6 +1840,7 @@ function plansHtml() {
         </div>
         <div class="plans-actions">
           <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
+          <button class="btn outline" type="button" data-act="send-client" data-id="${esc(client.id)}">إرسال النظام وجلسات البرايفت للعميل</button>
           ${updated ? `<span class="muted small">${updated}</span>` : ''}
         </div>
       </form>
@@ -2741,6 +2876,11 @@ root.addEventListener('click', async (e) => {
 
     if (act === 'open-client-qr') {
       openClientQrModal(clients().find((x) => x.id === t.dataset.id));
+      return;
+    }
+
+    if (act === 'send-client') {
+      openSendClientModal(clients().find((x) => x.id === t.dataset.id));
       return;
     }
 

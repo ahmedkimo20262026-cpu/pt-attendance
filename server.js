@@ -455,6 +455,27 @@ function clientView(c, acc) {
   return out;
 }
 
+function publicClientView(c) {
+  const coachAtt = Array.isArray(c.attCoach) ? c.attCoach.filter(isIsoDate) : [];
+  const recAtt = Array.isArray(c.attRec) ? c.attRec.filter(isIsoDate) : [];
+  const attended = Math.max(coachAtt.length, recAtt.length);
+  const sessions = toInt(c.sessions, 0, 5000) || 0;
+  return {
+    id: c.id,
+    name: c.name,
+    code: c.code || '',
+    captainName: captainName(c.captainId),
+    subStart: c.subStart || '',
+    subEnd: c.subEnd || '',
+    sessions,
+    attended,
+    remaining: Math.max(0, sessions - attended),
+    active: c.active !== false,
+    attDates: Array.from(new Set(coachAtt.concat(recAtt))).sort().reverse(),
+    nutritionTraining: c.nutritionTraining ? nutritionTrainingView(c.nutritionTraining) : null,
+  };
+}
+
 function rotationClientView(client) {
   return {
     id: client.id,
@@ -1479,44 +1500,14 @@ async function handleApi(req, res, url) {
     const c = db.clients.find((x) => x.active !== false &&
       x.name === name && (x.code || '') === code);
     if (!c) return sendJson(res, 401, { error: 'اسم العميل أو الكود غير صحيح' });
-    const coachAttended = Array.isArray(c.attCoach) ? c.attCoach.length : 0;
-    const recAttended = Array.isArray(c.attRec) ? c.attRec.length : 0;
-    const attended = Math.max(coachAttended, recAttended);
-    const sessions = toInt(c.sessions, 0, 5000) || 0;
-    return sendJson(res, 200, {
-      id: c.id,
-      name: c.name,
-      code: c.code || '',
-      captainName: captainName(c.captainId),
-      subStart: c.subStart || '',
-      subEnd: c.subEnd || '',
-      sessions,
-      attended,
-      remaining: Math.max(0, sessions - attended),
-      active: c.active !== false,
-    });
+    return sendJson(res, 200, publicClientView(c));
   }
 
   if (req.method === 'GET' && seg[1] === 'public' && seg[2] === 'client') {
     const id = cleanStr(url.searchParams.get('id'), 40);
     const c = db.clients.find((x) => x.id === id && x.active !== false);
     if (!c) return sendJson(res, 404, { error: 'العميل غير موجود' });
-    const coachAttended = Array.isArray(c.attCoach) ? c.attCoach.length : 0;
-    const recAttended = Array.isArray(c.attRec) ? c.attRec.length : 0;
-    const attended = Math.max(coachAttended, recAttended);
-    const sessions = toInt(c.sessions, 0, 5000) || 0;
-    return sendJson(res, 200, {
-      id: c.id,
-      name: c.name,
-      code: c.code || '',
-      captainName: captainName(c.captainId),
-      subStart: c.subStart || '',
-      subEnd: c.subEnd || '',
-      sessions,
-      attended,
-      remaining: Math.max(0, sessions - attended),
-      active: c.active !== false,
-    });
+    return sendJson(res, 200, publicClientView(c));
   }
 
   if (req.method === 'GET' && seg[1] === 'state') {
