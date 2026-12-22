@@ -1578,27 +1578,64 @@ const MEASUREMENT_FIELDS = [
   { key: 'glutes', label: 'عضلات المؤخرة' },
   { key: 'calves', label: 'السمانة' },
 ];
+const MEASUREMENT_SIDE_FIELDS = MEASUREMENT_FIELDS.filter(({ key }) => key !== 'age');
+
+function measurementSide(nt, side) {
+  const m = nt && nt.measurements && typeof nt.measurements === 'object' ? nt.measurements : {};
+  const s = m[side] && typeof m[side] === 'object' ? m[side] : {};
+  const legacy = side === 'before' ? m : {};
+  const out = {};
+  MEASUREMENT_SIDE_FIELDS.forEach(({ key }) => {
+    out[key] = (typeof s[key] === 'string' && s[key]) || (typeof legacy[key] === 'string' ? legacy[key] : '') || '';
+  });
+  return out;
+}
 
 function captureMeasurements() {
-  const out = {};
-  MEASUREMENT_FIELDS.forEach(({ key }) => {
-    const el = document.querySelector(`[data-measure="${key}"]`);
-    out[key] = el ? el.value : '';
+  const out = { age: '', before: {}, after: {} };
+  const ageEl = document.querySelector('[data-measure="age"]');
+  out.age = ageEl ? ageEl.value : '';
+  ['before', 'after'].forEach((side) => {
+    MEASUREMENT_SIDE_FIELDS.forEach(({ key }) => {
+      const el = document.querySelector(`[data-measure-side="${side}"][data-measure-key="${key}"]`);
+      out[side][key] = el ? el.value : '';
+    });
   });
   return out;
 }
 
 function measurementsReadHtml(nt) {
   const m = nt && nt.measurements && typeof nt.measurements === 'object' ? nt.measurements : {};
-  const rows = MEASUREMENT_FIELDS
-    .filter(({ key }) => m[key])
-    .map(({ key, label }) => `<div class="kv"><span class="k">${label}</span><span class="v">${esc(m[key])}</span></div>`)
+  const before = measurementSide(nt, 'before');
+  const after = measurementSide(nt, 'after');
+  const age = typeof m.age === 'string' ? m.age : '';
+  const rows = MEASUREMENT_SIDE_FIELDS
+    .filter(({ key }) => before[key] || after[key])
+    .map(({ key, label }) => `
+      <tr style="border-bottom:1px dashed var(--line);">
+        <td style="text-align:right; padding:7px 4px; color:var(--muted);">${label}</td>
+        <td style="text-align:center; padding:7px 4px; font-weight:700;">${before[key] ? esc(before[key]) : '—'}</td>
+        <td style="text-align:center; padding:7px 4px; font-weight:700; color:var(--brand);">${after[key] ? esc(after[key]) : '—'}</td>
+      </tr>`)
     .join('');
-  if (!rows) return '';
+  if (!rows && !age) return '';
   return `
     <div class="plan-box" style="margin-top:12px">
       <div class="plan-box-head"><span class="plan-ico">📐</span><h3>المقاسات</h3></div>
-      ${rows}
+      ${age ? `<div class="kv"><span class="k">السن</span><span class="v">${esc(age)}</span></div>` : ''}
+      ${rows ? `
+      <div style="overflow-x:auto; margin-top:4px;">
+        <table style="width:100%; border-collapse:collapse; font-size:13px;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--line);">
+              <th style="text-align:right; padding:7px 4px; color:var(--muted); font-size:12px;">المقاس</th>
+              <th style="text-align:center; padding:7px 4px; color:var(--muted); font-size:12px;">before</th>
+              <th style="text-align:center; padding:7px 4px; color:var(--muted); font-size:12px;">after</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>` : ''}
     </div>`;
 }
 
@@ -1611,9 +1648,13 @@ function planBadgesHtml(nt) {
     nt.calories || nt.protein || nt.carbs || nt.fats || nt.nutritionDate);
   const hasTraining = !!(nt.training || nt.trainingType ||
     Object.keys(days).some((k) => typeof days[k] === 'string' && days[k]));
+  const meas = nt.measurements && typeof nt.measurements === 'object' ? nt.measurements : {};
   const hasResults = !!(nt.resultsNotes || nt.photoBefore || nt.photoAfter ||
     nt.photoBeforeNew || nt.photoAfterNew ||
-    (nt.measurements && MEASUREMENT_FIELDS.some(({ key }) => nt.measurements[key])));
+    meas.age ||
+    (meas.before && MEASUREMENT_SIDE_FIELDS.some(({ key }) => meas.before[key])) ||
+    (meas.after && MEASUREMENT_SIDE_FIELDS.some(({ key }) => meas.after[key])) ||
+    MEASUREMENT_SIDE_FIELDS.some(({ key }) => meas[key]));
   if (hasNutrition) badges.push('<span class="badge green">🥗 نظام غذائي</span>');
   if (hasTraining) badges.push('<span class="badge blue">🏋️ نظام تدريبي</span>');
   if (hasResults) badges.push('<span class="badge amber">📊 نتائج</span>');
@@ -2026,11 +2067,23 @@ function plansHtml() {
            </section>
            <section class="card plan-box">
              <div class="plan-box-head"><span class="plan-ico">📐</span><h3>المقاسات</h3></div>
-             ${MEASUREMENT_FIELDS.map(({ key, label }) => `
-               <div class="field">
-                 <label>${label}</label>
-                 <input data-measure="${key}" value="${esc((nt.measurements && nt.measurements[key]) || '')}" inputmode="decimal" placeholder="${key === 'age' ? 'بالسنوات' : 'سم'}">
+             <div class="field">
+               <label>السن</label>
+               <input data-measure="age" value="${esc((nt.measurements && nt.measurements.age) || '')}" inputmode="decimal" placeholder="بالسنوات">
+             </div>
+             <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:10px;">
+               ${['before', 'after'].map((side) => `
+               <div>
+                 <div style="text-align:center; margin-bottom:8px;">
+                   <span class="badge ${side === 'before' ? 'green' : 'blue'}" style="font-size:13px; padding:5px 16px;">${side}</span>
+                 </div>
+                 ${MEASUREMENT_SIDE_FIELDS.map(({ key, label }) => `
+                 <div class="field">
+                   <label>${label}</label>
+                   <input data-measure-side="${side}" data-measure-key="${key}" value="${esc(measurementSide(nt, side)[key] || '')}" inputmode="decimal" placeholder="سم">
+                 </div>`).join('')}
                </div>`).join('')}
+             </div>
            </section>
         </div>
         <div class="plans-actions">

@@ -191,14 +191,31 @@ function normalizeTrainingDays(days) {
 }
 
 const MEASUREMENT_KEYS = ['age', 'armRight', 'armLeft', 'shoulder', 'chest', 'back', 'belly', 'legRight', 'legLeft', 'glutes', 'calves'];
+const MEASUREMENT_SIDE_KEYS = MEASUREMENT_KEYS.filter((key) => key !== 'age');
 
-function normalizeMeasurements(src) {
+function normalizeMeasurementSide(src) {
   const s = src && typeof src === 'object' ? src : {};
   const out = {};
-  MEASUREMENT_KEYS.forEach((key) => {
+  MEASUREMENT_SIDE_KEYS.forEach((key) => {
     out[key] = typeof s[key] === 'string' ? s[key] : '';
   });
   return out;
+}
+
+function normalizeMeasurements(src) {
+  const s = src && typeof src === 'object' ? src : {};
+  // البيانات القديمة (مسطحة بدون before/after) تُعرض في before للمقارنة
+  const before = s.before && typeof s.before === 'object'
+    ? normalizeMeasurementSide(s.before)
+    : normalizeMeasurementSide(s);
+  const after = s.after && typeof s.after === 'object'
+    ? normalizeMeasurementSide(s.after)
+    : normalizeMeasurementSide(null);
+  return {
+    age: typeof s.age === 'string' ? s.age : '',
+    before,
+    after,
+  };
 }
 
 function nutritionTrainingView(source) {
@@ -1209,12 +1226,24 @@ const ops = {
       if (!data.measurements || typeof data.measurements !== 'object') {
         throw new HttpError(400, 'بيانات المقاسات غير صالحة');
       }
-      measurements = {};
-      MEASUREMENT_KEYS.forEach((key) => {
-        measurements[key] = data.measurements[key] === undefined
-          ? (current.measurements[key] || '')
-          : cleanStr(data.measurements[key], 50);
+      const dm = data.measurements;
+      const cur = current.measurements && typeof current.measurements === 'object' ? current.measurements : {};
+      const next = {};
+      next.age = dm.age === undefined
+        ? (typeof cur.age === 'string' ? cur.age : '')
+        : cleanStr(dm.age, 50);
+      ['before', 'after'].forEach((side) => {
+        const srcSide = dm[side] && typeof dm[side] === 'object' ? dm[side] : {};
+        const curSide = cur[side] && typeof cur[side] === 'object' ? cur[side] : {};
+        const outSide = {};
+        MEASUREMENT_SIDE_KEYS.forEach((key) => {
+          outSide[key] = srcSide[key] === undefined
+            ? (typeof curSide[key] === 'string' ? curSide[key] : '')
+            : cleanStr(srcSide[key], 50);
+        });
+        next[side] = outSide;
       });
+      measurements = normalizeMeasurements(next);
     }
 
     let mealCount = current.mealCount;
