@@ -507,6 +507,7 @@ function captainName(id) {
   return c ? c.name : '—';
 }
 function clients() { return (S.state && S.state.clients) || []; }
+function rotationClients() { return (S.state && S.state.rotationClients) || []; }
 
 function mySide() {
   if (S.me.role === 'coach') return 'coach';
@@ -1336,21 +1337,18 @@ function rotationHtml() {
           ${captain.active ? '' : '<span class="badge gray">الحساب موقوف</span>'}
         </div>
         <div class="mr-sub">${captain.monthlyCount !== undefined
-          ? `الموزع هذا الشهر: ${captain.monthlyCount}${captain.monthlyQuota ? ' / ' + captain.monthlyQuota : ' · دون حصة محددة'}`
+          ? `الموزّع هذا الشهر: <b>${captain.monthlyCount}</b> عميل · الإجمالي: <b>${captain.totalCount || 0}</b>`
           : included ? 'ضمن قائمة التوزيع' : 'مستبعد من التوزيع'}</div>
       </div>
-      ${isManager ? `
-        <label class="rotation-toggle"><input type="checkbox" data-rotation-included ${included ? 'checked' : ''} ${captain.active ? '' : 'disabled'}> ضمن التوزيع</label>
-        <label class="rotation-quota"><span>الحصة الشهرية</span><input type="number" min="0" max="5000" step="1" value="${captain.monthlyQuota || 0}" data-rotation-quota></label>
-        <div class="rotation-order">
-          <button class="btn xs outline" type="button" data-rotation-move="up" aria-label="تقديم الكابتن" ${index === 0 ? 'disabled' : ''}>↑</button>
-          <button class="btn xs outline" type="button" data-rotation-move="down" aria-label="تأخير الكابتن" ${index === S.state.rotation.length - 1 ? 'disabled' : ''}>↓</button>
-        </div>` : `<span class="badge ${included ? 'green' : 'gray'}">${included ? 'ضمن التوزيع' : 'مستبعد'}</span>`}
+      <label class="rotation-toggle"><input type="checkbox" data-rotation-included ${included ? 'checked' : ''} ${captain.active ? '' : 'disabled'}> ضمن التوزيع</label>
+      <div class="rotation-order">
+        <button class="btn xs outline" type="button" data-rotation-move="up" aria-label="تقديم الكابتن" ${index === 0 ? 'disabled' : ''}>↑</button>
+        <button class="btn xs outline" type="button" data-rotation-move="down" aria-label="تأخير الكابتن" ${index === S.state.rotation.length - 1 ? 'disabled' : ''}>↓</button>
+      </div>
     </div>`;
   }).join('');
-  const myRotation = (S.state.rotation || []).find((captain) => captain.id === S.me.refId);
-  const assignedClients = clients()
-    .filter((client) => client.active !== false && (isManager || client.captainId === S.me.refId))
+  const assignedClients = rotationClients()
+    .filter((client) => isManager || client.captainId === S.me.refId)
     .sort((a, b) => String(b.distributedAt || b.createdAt || '').localeCompare(String(a.distributedAt || a.createdAt || '')));
   const visibleCaptains = (S.state.rotation || []).filter((captain) => isManager || captain.id === S.me.refId);
   const captainIds = new Set(visibleCaptains.map((captain) => captain.id));
@@ -1364,7 +1362,7 @@ function rotationHtml() {
         </div>
         <div class="rotation-client-group-list">
           ${captainClients.map((client) => rotationClientRowHtml(client, isManager)).join('') ||
-            '<div class="rotation-client-empty">لا يوجد عملاء مسندون لهذا الكابتن</div>'}
+            '<div class="rotation-client-empty">لا يوجد عملاء موزّعون لك حتى الآن</div>'}
         </div>
       </section>`;
   }).join('');
@@ -1379,39 +1377,38 @@ function rotationHtml() {
       </div>
       <div class="rotation-client-group-list">${unassignedClients.map((client) => rotationClientRowHtml(client, true)).join('')}</div>
     </section>` : '';
-  return `
-    <div class="rotation-view">
+  const settingsPanel = isManager ? `
       <section class="card rotation-panel">
         <div class="card-title">إعدادات روتيشن العملاء الجدد</div>
-        <div class="note">${isManager
-          ? 'رتّب الكباتن، حدّد المشاركين والحصة الشهرية. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا.'
-          : 'هذه القائمة للعرض فقط. تعديل الترتيب والحصص متاح للمدير.'}</div>
-        ${!isManager && myRotation ? `<div class="rotation-own-count">توزيعك هذا الشهر: <strong>${myRotation.monthlyCount || 0}</strong>${myRotation.monthlyQuota ? ` من ${myRotation.monthlyQuota}` : ' عميل'}</div>` : ''}
+        <div class="note">رتّب الكباتن وحدّد المشاركين في التوزيع. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا.</div>
         <div class="rotation-list">${rows || '<div class="empty">لا يوجد كباتن في القائمة</div>'}</div>
-        ${isManager ? `
-          <div class="rotation-actions">
-            <button class="btn sm outline" type="button" data-act="rotation-add">＋ إضافة كابتن</button>
-            <button class="btn sm" type="button" data-act="rotation-save">حفظ إعدادات الروتيشن</button>
-          </div>` : ''}
-      </section>
+        <div class="rotation-actions">
+          <button class="btn sm outline" type="button" data-act="rotation-add">＋ إضافة كابتن</button>
+          <button class="btn sm" type="button" data-act="rotation-save">حفظ إعدادات الروتيشن</button>
+        </div>
+      </section>` : '';
+  return `
+    <div class="rotation-view">
+      ${settingsPanel}
 
       <section class="card rotation-clients-panel">
         <div class="rotation-clients-heading">
           <div>
             <div class="card-title">عملاء الروتيشن <span class="badge">${assignedClients.length}</span></div>
-            <div class="muted small">${isManager ? 'مجمّعون في مربع مستقل لكل كابتن.' : 'تظهر هنا بيانات العملاء المسندين إليك فقط.'}</div>
+            <div class="muted small">${isManager
+              ? 'سجلات الروتيشن الموزّعة، مجمّعة في مربع لكل كابتن.'
+              : 'تظهر هنا سجلات الروتيشن الموزّعة لك فقط.'}</div>
           </div>
-          <button class="btn sm outline" type="button" data-act="nav" data-view="clients">قائمة العملاء</button>
         </div>
-        ${isManager && clients().some((client) => !client.phone)
-          ? `<div class="note phone-backfill-note">${clients().filter((client) => !client.phone).length} عميل بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بيانات العميل.</div>` : ''}
+        ${isManager && rotationClients().some((client) => !client.phone)
+          ? `<div class="note phone-backfill-note">${rotationClients().filter((client) => !client.phone).length} عميل روتيشن بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بياناته.</div>` : ''}
         <div class="rotation-client-groups">
-          ${captainGroups || '<div class="empty">لا يوجد كباتن في قائمة الروتيشن</div>'}
+          ${captainGroups || '<div class="empty">لا يوجد عملاء موزّعون</div>'}
           ${unassignedGroup}
         </div>
         ${isManager ? `
           <div class="rotation-actions">
-            <button class="btn sm" type="button" data-act="rotation-add-client">＋ إضافة عميل</button>
+            <button class="btn sm" type="button" data-act="rotation-add-client">＋ إضافة سجل روتيشن</button>
           </div>` : ''}
       </section>
     </div>`;
@@ -1426,11 +1423,10 @@ function rotationClientRowHtml(client, isManager) {
         <span dir="ltr">${esc(client.phone || 'لا يوجد رقم هاتف')}</span>
         <small>تاريخ التوزيع: ${distributedAt ? dateValue(fmtShort(distributedAt)) : 'غير محدد'}</small>
       </div>
-      <div class="rotation-client-actions">
-        <button class="btn xs outline" type="button" data-act="open-client" data-id="${esc(client.id)}">عرض</button>
-        ${isManager ? `<button class="btn xs outline" type="button" data-act="edit-client" data-id="${esc(client.id)}">تعديل</button>
-        <button class="btn xs danger" type="button" data-act="del-client" data-id="${esc(client.id)}">حذف</button>` : ''}
-      </div>
+      ${isManager ? `<div class="rotation-client-actions">
+        <button class="btn xs outline" type="button" data-act="edit-rotation-client" data-id="${esc(client.id)}">تعديل</button>
+        <button class="btn xs danger" type="button" data-act="del-rotation-client" data-id="${esc(client.id)}">حذف</button>
+      </div>` : ''}
     </div>`;
 }
 
@@ -1443,6 +1439,7 @@ function manageHtml() {
     ['accounts', 'الحسابات'],
     ['settings', 'الإعدادات'],
     ['data', 'النسخ والتصدير'],
+    ['deletionLog', 'سجل الحذف'],
   ];
 
   let body = '';
@@ -1451,7 +1448,8 @@ function manageHtml() {
   else if (S.mtab === 'activity') body = activityHtml();
   else if (S.mtab === 'accounts') body = accountsMgrHtml();
   else if (S.mtab === 'settings') body = settingsMgrHtml();
-  else body = dataMgrHtml();
+  else if (S.mtab === 'data') body = dataMgrHtml();
+  else body = deletionLogMgrHtml();
 
   return `
     <div class="tabs">
@@ -1464,15 +1462,15 @@ function captainsMgrHtml() {
   const month = ymOf(todayStr());
   const rows = captains().map((c) => {
     const n = clients().filter((x) => x.captainId === c.id).length;
-    const monthlyCount = clients().filter((x) =>
-      x.captainId === c.id && ymOf(x.createdAt || '') === month
+    const monthlyCount = rotationClients().filter((x) =>
+      x.captainId === c.id && ymOf(x.distributedAt || x.createdAt || '') === month
     ).length;
     const acc = (S.state.accounts || []).find((a) => a.refId === c.id && a.role === 'coach');
     return `
       <div class="manage-row">
         <div class="mr-main">
           <div class="mr-name">${esc(c.name)} ${c.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
-          <div class="mr-sub">إجمالي العملاء: ${n} · الموزع هذا الشهر: ${monthlyCount}${c.monthlyQuota ? ' / ' + c.monthlyQuota : ''}</div>
+          <div class="mr-sub">إجمالي العملاء: ${n} · سجلات الروتيشن هذا الشهر: ${monthlyCount}</div>
           <div class="mr-sub">${acc ? 'دخول: ' + esc(acc.name) + ' (رقم سري ****)' : 'بدون حساب دخول'}</div>
         </div>
         <button class="btn xs outline" data-act="edit-captain" data-id="${c.id}">تعديل</button>
@@ -1597,6 +1595,56 @@ function dataMgrHtml() {
       <div class="kv"><span class="k">آخر تحديث للبيانات</span><span class="v">${esc((S.state.updatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
       <div class="kv"><span class="k">رقم النسخة</span><span class="v">${S.state.version}</span></div>
     </div>`;
+}
+
+function deletionLogMgrHtml() {
+  const logs = (S.state.deletionLog || []);
+  const typeOptions = ['<option value="">كل الأنواع</option>', '<option value="rotationClient">سجلات الروتيشن</option>'].join('');
+  return `
+    <div class="card">
+      <div class="card-title">سجل عمليات الحذف</div>
+      <div class="note">يُعرض آخر 200 عملية حذف. متاح للمدير فقط.</div>
+      <div class="toolbar">
+        <select class="chip-select" id="deletionLogType">${typeOptions}</select>
+      </div>
+      <div class="table-wrap desk">
+        <table class="cmp">
+          <thead>
+            <tr>
+              <th>التاريخ والوقت</th>
+              <th>النوع</th>
+              <th>اسم السجل</th>
+              <th>الكابتن</th>
+              <th>الهاتف</th>
+              <th>تاريخ التوزيع</th>
+              <th>حذف بواسطة</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${logs.map((log) => `
+              <tr>
+                <td>${dateValue(fmtDate(log.deletedAt))} ${log.deletedAt ? log.deletedAt.slice(11, 16) : ''}</td>
+                <td>${log.type === 'rotationClient' ? 'سجل روتيشن' : esc(log.type)}</td>
+                <td>${esc(log.name)}</td>
+                <td>${esc(captainName(log.captainId))}</td>
+                <td dir="ltr">${esc(log.phone || '—')}</td>
+                <td>${log.distributedAt ? dateValue(fmtShort(log.distributedAt)) : '—'}</td>
+                <td>${esc(log.deletedBy)}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="7" class="empty">لا توجد عمليات حذف مسجلة</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      <div class="cmp-cards">
+        ${logs.map((log) => `
+          <div class="cmp-card">
+            <div class="top"><span class="nm">${esc(log.name) || '—'}</span><span class="badge">${log.type === 'rotationClient' ? 'سجل روتيشن' : esc(log.type)}</span></div>
+            <div class="row-sub">${esc(captainName(log.captainId))} · ${esc(log.deletedBy)}</div>
+            <div class="row-sub">الهاتف: ${esc(log.phone || '—')} · التوزيع: ${log.distributedAt ? dateValue(fmtShort(log.distributedAt)) : '—'}</div>
+            <div class="row-sub" style="color:var(--muted)">${dateValue(fmtDate(log.deletedAt))} ${log.deletedAt ? log.deletedAt.slice(11, 16) : ''}</div>
+          </div>
+        `).join('') || '<div class="empty"><div class="big">🗑️</div>لا توجد عمليات حذف مسجلة</div>'}
+      </div>`;
 }
 
 /* ------------------------------------------------------------------- me */
@@ -1878,9 +1926,9 @@ function clientFormBody(c, forCoach) {
     <div class="grid2">
       <div class="field"><label>الكود / الرقم</label><input name="code" value="${esc(c ? c.code : '')}"></div>
       ${forCoach ? `<div class="field"><label>الكابتن</label><input value="${esc(captainName(S.me.refId))}" disabled></div>`
-      : `<div class="field"><label>الكابتن</label><select name="captainId"><option value="" ${!c || !c.captainId ? 'selected' : ''}>${c ? '— بدون —' : 'توزيع تلقائي حسب الروتيشن'}</option>${capOpts}</select></div>`}
+      : `<div class="field"><label>الكابتن</label><select name="captainId" ${c ? '' : 'required'}><option value="" ${!c || !c.captainId ? 'selected' : ''}>${c ? '— بدون —' : 'اختر الكابتن'}</option>${capOpts}</select></div>`}
     </div>
-    ${!c && !forCoach ? '<div class="note">سيُوزع العميل تلقائيًا حسب أعداد الشهر وحصص الكباتن، ويمكنك اختيار كابتن يدويًا.</div>' : ''}
+    ${!c && !forCoach ? '<div class="note">اختر كابتن العميل يدويًا.</div>' : ''}
     <div class="grid2">
       <div class="field"><label>تاريخ الاشتراك</label><input name="subStart" type="date" value="${esc(c ? c.subStart : '')}"></div>
       <div class="field"><label>تاريخ الانتهاء</label><input name="subEnd" type="date" value="${esc(c ? c.subEnd : '')}"></div>
@@ -1936,13 +1984,27 @@ root.addEventListener('click', async (e) => {
     if (act === 'mtab') { S.mtab = t.dataset.k; render(); return; }
 
     if (act === 'rotation-add') { openCaptainModal(null); return; }
-    if (act === 'rotation-add-client') { openClientModal(null); return; }
+    if (act === 'rotation-add-client') { openRotationClientModal(null); return; }
+    if (act === 'edit-rotation-client') {
+      const client = rotationClients().find((item) => item.id === t.dataset.id);
+      if (client) openRotationClientModal(client);
+      return;
+    }
+
+    if (act === 'del-rotation-client') {
+      const client = rotationClients().find((item) => item.id === t.dataset.id);
+      if (!client) return;
+      if (!confirm('حذف عميل الروتيشن "' + client.name + '" نهائياً؟')) return;
+      await api('rotationClient.delete', { id: client.id });
+      await refresh();
+      toast('تم حذف عميل الروتيشن', 'ok');
+      return;
+    }
 
     if (act === 'rotation-save') {
       const captains = Array.from(document.querySelectorAll('.rotation-row')).map((row) => ({
         id: row.dataset.id,
         included: row.querySelector('[data-rotation-included]').checked,
-        monthlyQuota: row.querySelector('[data-rotation-quota]').value,
       }));
       await api('rotation.update', { captains });
       await refresh();
@@ -2113,7 +2175,48 @@ root.addEventListener('click', async (e) => {
 
 function setCoach(c) { return new Set(c.attCoach || []); }
 
-/* ------------------------------------------------------------- modals */function openClientModal(c) {
+/* ------------------------------------------------------------- modals */
+function rotationClientFormBody(client) {
+  const captainOptions = captains().map((captain) =>
+    `<option value="${esc(captain.id)}" ${client && client.captainId === captain.id ? 'selected' : ''}>${esc(captain.name)}</option>`).join('');
+  return `
+    <div class="field"><label>اسم عميل الروتيشن *</label><input name="name" value="${esc(client ? client.name : '')}" required></div>
+    <div class="field"><label>رقم الهاتف${!client || client.phone ? ' *' : ''}</label><input name="phone" type="tel" inputmode="tel" value="${esc(client ? (client.phone || '') : '')}" ${!client || client.phone ? 'required' : ''}></div>
+    <div class="field"><label>الكابتن</label>
+      <select name="captainId" ${client ? '' : 'required'}>
+        ${client
+          ? `<option value="" ${client.captainId ? '' : 'selected'}>— بدون كابتن —</option>`
+          : '<option value="auto" selected>توزيع تلقائي حسب الروتيشن</option>'}
+        ${captainOptions}
+      </select>
+    </div>
+    <div class="field"><label>تاريخ التوزيع *</label><input name="distributedAt" type="date" value="${esc(client ? (client.distributedAt || '') : todayStr())}" required></div>
+    <div class="note">${client
+      ? 'هذا السجل خاص بالروتيشن فقط؛ تعديله لا يؤثر على أي سجل آخر.'
+      : 'سيُحفظ هذا السجل ضمن سجلات الروتيشن فقط.'}</div>`;
+}
+
+function openRotationClientModal(client) {
+  if (!client && S.me.role !== 'manager') return;
+  const isEdit = !!client;
+  openModal(isEdit ? 'تعديل عميل الروتيشن' : 'إضافة عميل للروتيشن',
+    rotationClientFormBody(client),
+    async (fd) => {
+      const data = {
+        name: fd.get('name'),
+        phone: fd.get('phone') || '',
+        captainId: fd.get('captainId') === 'auto' ? '' : (fd.get('captainId') || ''),
+        distributedAt: fd.get('distributedAt') || '',
+      };
+      if (isEdit) data.id = client.id;
+      await api('rotationClient.save', data);
+      await refresh();
+      toast(isEdit ? 'تم تعديل سجل الروتيشن فقط' : 'تمت الإضافة إلى الروتيشن فقط', 'ok');
+      return true;
+    });
+}
+
+function openClientModal(c) {
   const forCoach = S.me.role === 'coach';
   const isEdit = !!c;
   openModal(isEdit ? 'تعديل بيانات العميل' : 'إضافة عميل جديد',
@@ -2152,13 +2255,11 @@ function openCaptainModal(c) {
   const isEdit = !!c;
   openModal(isEdit ? 'تعديل كابتن' : 'إضافة كابتن', `
     <div class="field"><label>الاسم *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
-    <div class="field"><label>حصة الروتيشن الشهرية (عدد العملاء)</label><input name="monthlyQuota" type="number" min="0" max="5000" step="1" value="${c ? (c.monthlyQuota || 0) : 0}"><div class="hint">تُستخدم الحصة لموازنة توزيع العملاء الجدد بين الكباتن النشطين.</div></div>
     ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${c.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}
     ${isEdit ? '' : '<div class="note">سيُنشأ حساب دخول تلقائيًا للكابتن برقم سري 1111 (يمكن تغييره من الحسابات)</div>'}`,
     async (fd) => {
       const data = {
         name: fd.get('name'),
-        monthlyQuota: fd.get('monthlyQuota'),
         active: isEdit ? (fd.get('active') !== null) : true,
       };
       if (isEdit) data.id = c.id;
