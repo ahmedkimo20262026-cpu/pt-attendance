@@ -168,26 +168,25 @@ function normalizeNutritionMeals(meals, count) {
   };
 }
 
+const TRAINING_DAY_KEYS = ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'cardio', 'custom'];
+
+function normalizeDayCount(value, min, max) {
+  if (value === undefined || value === null || value === '') return '';
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) return '';
+  return String(n);
+}
+
 function normalizeTrainingDays(days) {
   const src = days && typeof days === 'object' ? days : {};
-  return {
-    push: typeof src.push === 'string' ? src.push : '',
-    pushDate: typeof src.pushDate === 'string' ? src.pushDate : '',
-    pull: typeof src.pull === 'string' ? src.pull : '',
-    pullDate: typeof src.pullDate === 'string' ? src.pullDate : '',
-    leg: typeof src.leg === 'string' ? src.leg : '',
-    legDate: typeof src.legDate === 'string' ? src.legDate : '',
-    upper: typeof src.upper === 'string' ? src.upper : '',
-    upperDate: typeof src.upperDate === 'string' ? src.upperDate : '',
-    lower: typeof src.lower === 'string' ? src.lower : '',
-    lowerDate: typeof src.lowerDate === 'string' ? src.lowerDate : '',
-    fullBody: typeof src.fullBody === 'string' ? src.fullBody : '',
-    fullBodyDate: typeof src.fullBodyDate === 'string' ? src.fullBodyDate : '',
-    cardio: typeof src.cardio === 'string' ? src.cardio : '',
-    cardioDate: typeof src.cardioDate === 'string' ? src.cardioDate : '',
-    custom: typeof src.custom === 'string' ? src.custom : '',
-    customDate: typeof src.customDate === 'string' ? src.customDate : '',
-  };
+  const out = {};
+  TRAINING_DAY_KEYS.forEach((key) => {
+    out[key] = typeof src[key] === 'string' ? src[key] : '';
+    out[key + 'Date'] = typeof src[key + 'Date'] === 'string' ? src[key + 'Date'] : '';
+    out[key + 'Sets'] = normalizeDayCount(src[key + 'Sets'], 1, 4);
+    out[key + 'Reps'] = normalizeDayCount(src[key + 'Reps'], 6, 30);
+  });
+  return out;
 }
 
 const MEASUREMENT_KEYS = ['age', 'armRight', 'armLeft', 'shoulder', 'chest', 'back', 'belly', 'legRight', 'legLeft', 'glutes', 'calves'];
@@ -222,7 +221,7 @@ function nutritionTrainingView(source) {
     measurements: normalizeMeasurements(nt.measurements),
     mealCount: normalized.mealCount,
     meals: normalized.meals,
-    trainingType: ['ppl', 'upper_lower', 'full_body', 'cardio', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
+    trainingType: ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '',
     trainingDays: normalizeTrainingDays(nt.trainingDays),
     updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
     updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
@@ -1170,7 +1169,7 @@ const ops = {
     let trainingDays = current.trainingDays;
     if (data.trainingType !== undefined) {
       const tt = cleanStr(data.trainingType, 20);
-      if (tt !== '' && !['ppl', 'upper_lower', 'full_body', 'cardio', 'custom'].includes(tt)) {
+      if (tt !== '' && !['ppl', 'upper_lower', 'full_body', 'custom'].includes(tt)) {
         throw new HttpError(400, 'نوع النظام التدريبي غير صالح');
       }
       trainingType = tt;
@@ -1179,19 +1178,30 @@ const ops = {
       if (!data.trainingDays || typeof data.trainingDays !== 'object') {
         throw new HttpError(400, 'بيانات النظام التدريبي غير صالحة');
       }
-      const dayKeys = ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'cardio', 'custom'];
       const nextDays = {};
-      dayKeys.forEach((key) => {
+      TRAINING_DAY_KEYS.forEach((key) => {
         nextDays[key] = data.trainingDays[key] === undefined
           ? (current.trainingDays[key] || '')
           : cleanStr(data.trainingDays[key], 5000);
         nextDays[key + 'Date'] = data.trainingDays[key + 'Date'] === undefined
           ? (current.trainingDays[key + 'Date'] || '')
           : (isIsoDate(data.trainingDays[key + 'Date']) ? data.trainingDays[key + 'Date'] : '');
+        nextDays[key + 'Sets'] = data.trainingDays[key + 'Sets'] === undefined
+          ? (current.trainingDays[key + 'Sets'] || '')
+          : normalizeDayCount(data.trainingDays[key + 'Sets'], 1, 4);
+        nextDays[key + 'Reps'] = data.trainingDays[key + 'Reps'] === undefined
+          ? (current.trainingDays[key + 'Reps'] || '')
+          : normalizeDayCount(data.trainingDays[key + 'Reps'], 6, 30);
       });
       trainingDays = nextDays;
     }
-    if (!trainingType) trainingDays = normalizeTrainingDays({});
+    if (!trainingType) {
+      // بدون نظام مختار: نحتفظ بإضافة الكارديو فقط ونمسح أيام النظام
+      trainingDays = normalizeTrainingDays({
+        cardio: trainingDays.cardio || '',
+        cardioDate: trainingDays.cardioDate || '',
+      });
+    }
     const plan = {
       clientId: targetClient.id,
       nutritionDate,

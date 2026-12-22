@@ -1746,16 +1746,22 @@ function mealsReadHtml(nt, deleteClientId) {
   }).join('')}</div>`;
 }
 
+const TRAINING_DAY_KEYS = ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'cardio', 'custom'];
+
 function parseTrainingPlan(nt) {
-  const type = ['ppl', 'upper_lower', 'full_body', 'cardio', 'custom'].includes(nt.trainingType) ? nt.trainingType : '';
+  const type = ['ppl', 'upper_lower', 'full_body', 'custom'].includes(nt.trainingType) ? nt.trainingType : '';
   const src = nt.trainingDays && typeof nt.trainingDays === 'object' ? nt.trainingDays : {};
   const days = {};
   const dates = {};
-  ['push', 'pull', 'leg', 'upper', 'lower', 'fullBody', 'cardio', 'custom'].forEach((key) => {
+  const sets = {};
+  const reps = {};
+  TRAINING_DAY_KEYS.forEach((key) => {
     days[key] = typeof src[key] === 'string' ? src[key] : '';
     dates[key + 'Date'] = typeof src[key + 'Date'] === 'string' ? src[key + 'Date'] : '';
+    sets[key] = typeof src[key + 'Sets'] === 'string' ? src[key + 'Sets'] : '';
+    reps[key] = typeof src[key + 'Reps'] === 'string' ? src[key + 'Reps'] : '';
   });
-  return { type, days, dates };
+  return { type, days, dates, sets, reps };
 }
 
 const TRAINING_SPLIT_DAYS = {
@@ -1771,9 +1777,6 @@ const TRAINING_SPLIT_DAYS = {
   full_body: [
     { key: 'fullBody', label: 'Full Body (جسم بالكامل)' },
   ],
-  cardio: [
-    { key: 'cardio', label: 'Cardio (كارديو)' },
-  ],
   custom: [
     { key: 'custom', label: 'Custom (مخصص)' },
   ],
@@ -1784,16 +1787,28 @@ function trainingTypeOptionsHtml(selected) {
     <option value="ppl" ${selected === 'ppl' ? 'selected' : ''}>Push / Pull / Leg</option>
     <option value="upper_lower" ${selected === 'upper_lower' ? 'selected' : ''}>Upper / Lower (علوي / سفلي)</option>
     <option value="full_body" ${selected === 'full_body' ? 'selected' : ''}>Full Body (جسم بالكامل)</option>
-    <option value="cardio" ${selected === 'cardio' ? 'selected' : ''}>Cardio (كارديو)</option>
     <option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom (مخصص)</option>`;
 }
 
-function trainingDayBoxHtml(day, text, dateVal) {
+function dayCountOptionsHtml(value, from, to) {
+  let out = '<option value="">—</option>';
+  for (let n = from; n <= to; n += 1) {
+    out += `<option value="${n}" ${String(value || '') === String(n) ? 'selected' : ''}>${n}</option>`;
+  }
+  return out;
+}
+
+function trainingDayBoxHtml(day, text, dateVal, setsVal, repsVal) {
+  const selectStyle = 'padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px;';
   return `
     <div class="meal-card training-day-card" data-training-day="${day.key}">
       <div class="meal-card-head">
         <strong>${day.label}</strong>
-        <div style="display: flex; align-items: center; gap: 6px;">
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <label style="font-size: 12px; color: var(--muted);">sets</label>
+          <select data-training-sets="${day.key}" style="${selectStyle}">${dayCountOptionsHtml(setsVal, 1, 4)}</select>
+          <label style="font-size: 12px; color: var(--muted);">reps</label>
+          <select data-training-reps="${day.key}" style="${selectStyle}">${dayCountOptionsHtml(repsVal, 6, 30)}</select>
           <label style="font-size: 12px; color: var(--muted);">التاريخ:</label>
           <input type="date" data-training-date="${day.key}" value="${esc(dateVal || '')}" style="padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px;">
         </div>
@@ -1802,28 +1817,33 @@ function trainingDayBoxHtml(day, text, dateVal) {
     </div>`;
 }
 
-function trainingBoxesHtml(type, existingDays, existingDates) {
+function trainingBoxesHtml(type, existingDays, existingDates, existingSets, existingReps) {
   const list = TRAINING_SPLIT_DAYS[type];
   if (!list) {
     return '<div class="meal-empty">اختر النظام التدريبي لتظهر مربعات التمارين هنا.</div>';
   }
   const days = existingDays || {};
   const dates = existingDates || {};
-  return list.map((day) => trainingDayBoxHtml(day, days[day.key] || '', dates[day.key + 'Date'] || '')).join('');
+  const sets = existingSets || {};
+  const reps = existingReps || {};
+  return list.map((day) => trainingDayBoxHtml(
+    day,
+    days[day.key] || '',
+    dates[day.key + 'Date'] || '',
+    sets[day.key] || '',
+    reps[day.key] || '',
+  )).join('');
 }
 
 function captureTrainingBoxes() {
-  const out = {
-    push: '', pushDate: '',
-    pull: '', pullDate: '',
-    leg: '', legDate: '',
-    upper: '', upperDate: '',
-    lower: '', lowerDate: '',
-    fullBody: '', fullBodyDate: '',
-    cardio: '', cardioDate: '',
-    custom: '', customDate: '',
-  };
-  const container = document.getElementById('trainingBoxes');
+  const out = {};
+  TRAINING_DAY_KEYS.forEach((key) => {
+    out[key] = '';
+    out[key + 'Date'] = '';
+    out[key + 'Sets'] = '';
+    out[key + 'Reps'] = '';
+  });
+  const container = document.getElementById('plansForm') || document.getElementById('trainingBoxes');
   if (!container) return out;
   container.querySelectorAll('[data-training-text]').forEach((el) => {
     const key = el.dataset.trainingText;
@@ -1833,28 +1853,47 @@ function captureTrainingBoxes() {
     const key = el.dataset.trainingDate + 'Date';
     if (key in out) out[key] = el.value;
   });
+  container.querySelectorAll('[data-training-sets]').forEach((el) => {
+    const key = el.dataset.trainingSets + 'Sets';
+    if (key in out) out[key] = el.value;
+  });
+  container.querySelectorAll('[data-training-reps]').forEach((el) => {
+    const key = el.dataset.trainingReps + 'Reps';
+    if (key in out) out[key] = el.value;
+  });
   return out;
 }
 
 function trainingReadHtml(nt) {
   const plan = parseTrainingPlan(nt);
   const list = TRAINING_SPLIT_DAYS[plan.type];
+  const cardioBox = (plan.days.cardio || plan.dates.cardioDate) ? `
+      <div class="meal-card meal-read-card">
+        <div class="meal-card-head">
+          <strong>كارديو (إضافة)</strong>
+          ${plan.dates.cardioDate ? `<span class="badge blue" style="margin-right:auto;">التاريخ: ${esc(plan.dates.cardioDate)}</span>` : ''}
+        </div>
+        <div class="plan-content meal-read-text">${plan.days.cardio ? esc(plan.days.cardio) : '<span class="muted">بدون تفاصيل</span>'}</div>
+      </div>` : '';
   if (list) {
     return `<div class="meal-list">${list.map((day) => {
-      const dateKey = day.key + 'Date';
-      const dayDate = plan.dates[dateKey] ? `<span class="badge blue" style="margin-right:auto;">التاريخ: ${esc(plan.dates[dateKey])}</span>` : '';
+      const meta = [];
+      if (plan.dates[day.key + 'Date']) meta.push(`التاريخ: ${esc(plan.dates[day.key + 'Date'])}`);
+      if (plan.sets[day.key]) meta.push(`sets: ${esc(plan.sets[day.key])}`);
+      if (plan.reps[day.key]) meta.push(`reps: ${esc(plan.reps[day.key])}`);
+      const metaBadge = meta.length ? `<span class="badge blue" style="margin-right:auto;">${meta.join(' · ')}</span>` : '';
       return `
       <div class="meal-card meal-read-card">
         <div class="meal-card-head">
           <strong>${day.label}</strong>
-          ${dayDate}
+          ${metaBadge}
         </div>
         <div class="plan-content meal-read-text">${plan.days[day.key] ? esc(plan.days[day.key]) : '<span class="muted">بدون تفاصيل</span>'}</div>
       </div>`;
-    }).join('')}</div>`;
+    }).join('')}${cardioBox}</div>`;
   }
-  if (nt.training) return `<div class="plan-content">${esc(nt.training)}</div>`;
-  return '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>';
+  const legacy = nt.training ? `<div class="plan-content">${esc(nt.training)}</div>` : null;
+  return cardioBox ? `<div class="meal-list">${cardioBox}</div>` : (legacy || '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>');
 }
 
 function plansHtml() {
@@ -1929,7 +1968,15 @@ function plansHtml() {
               <label for="trainingType">النظام التدريبي</label>
               <select id="trainingType" name="trainingType">${trainingTypeOptionsHtml(trainingPlan.type)}</select>
             </div>
-            <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days, trainingPlan.dates)}</div>
+            <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days, trainingPlan.dates, trainingPlan.sets, trainingPlan.reps)}</div>
+            <div class="field" style="margin-top:12px;">
+              <label>كارديو (إضافة)</label>
+              <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                <label style="font-size: 12px; color: var(--muted);">التاريخ:</label>
+                <input type="date" data-training-date="cardio" value="${esc(trainingPlan.dates.cardioDate || '')}" style="padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px;">
+              </div>
+              <textarea data-training-text="cardio" rows="3" maxlength="5000" placeholder="اكتب تفاصيل الكارديو...">${esc(trainingPlan.days.cardio || '')}</textarea>
+            </div>
           </section>
         </div>
         <div class="plans-grid" style="margin-top:15px">
@@ -2547,7 +2594,7 @@ function wireInputs() {
         photoAfterNew: plansForm.querySelector('[name="photoAfterNew"]')?.value || '',
         measurements: captureMeasurements(),
       };
-      payload.trainingDays = trainingType ? captureTrainingBoxes() : {};
+      payload.trainingDays = captureTrainingBoxes();
       if (btn) btn.disabled = true;
       try {
         await api('nutritionTraining.save', payload);
@@ -2568,8 +2615,10 @@ function wireInputs() {
       const hadBoxes = boxes.querySelectorAll('.training-day-card').length > 0;
       const selectedClient = clients().find((c) => c.id === S.plansClientId);
       const savedPlan = parseTrainingPlan((selectedClient && selectedClient.nutritionTraining) || {});
-      const existing = hadBoxes ? captureTrainingBoxes() : Object.assign({}, savedPlan.days, savedPlan.dates);
-      boxes.innerHTML = trainingBoxesHtml(trainingTypeSelect.value, existing, existing);
+      const existing = hadBoxes
+        ? captureTrainingBoxes()
+        : Object.assign({}, savedPlan.days, savedPlan.dates, savedPlan.sets, savedPlan.reps);
+      boxes.innerHTML = trainingBoxesHtml(trainingTypeSelect.value, existing, existing, existing, existing);
     });
   }
 
