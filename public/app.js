@@ -688,6 +688,7 @@ const VIEWS = {
   rotation: { label: 'روتيشن العملاء', ico: '↻', rotation: true },
   floor: { label: 'مهام الفلور', ico: '🧰', floor: true },
   plans: { label: 'تغذية وتدريب', ico: '🥗' },
+  discounts: { label: 'الخصومات', ico: '📉', mgr: true },
   compare: { label: 'المقارنة', ico: '⚖', mgr: true },
   manage: { label: 'الإدارة', ico: '⚙', mgr: true },
   me: { label: 'حسابي', ico: '👤' },
@@ -770,6 +771,7 @@ function viewHtml() {
     case 'client': return clientHtml();
     case 'floor': return S.me.role === 'coach' || S.me.role === 'manager' ? floorHtml() : homeHtml();
     case 'plans': return plansHtml();
+    case 'discounts': return S.me.role === 'manager' ? discountsHtml() : homeHtml();
     case 'compare': return S.me.role === 'manager' ? compareHtml() : homeHtml();
     case 'manage': return S.me.role === 'manager' ? manageHtml() : homeHtml();
     case 'me': return meHtml();
@@ -2389,6 +2391,98 @@ function deletionLogMgrHtml() {
 }
 
 /* ------------------------------------------------------------------- me */
+const DISCOUNT_DAY_OPTIONS = [
+  { days: 0.25, label: 'ربع يوم' },
+  { days: 0.5, label: 'نصف يوم' },
+  { days: 0.75, label: '3/4 يوم' },
+  { days: 1, label: 'يوم' },
+  { days: 2, label: 'يومين' },
+  { days: 3, label: '3 أيام' },
+  { days: 4, label: '4 أيام' },
+  { days: 5, label: '5 أيام' },
+];
+
+function discountPhotoPreviewHtml(photo) {
+  if (!photo) return '';
+  return `<img src="${esc(photo)}" alt="صورة الخصم" style="max-width:100%; height:auto;">
+    <button type="button" class="btn xs danger" data-act="discount-photo-remove">حذف الصورة</button>`;
+}
+
+function discountCardHtml(d, withDelete) {
+  return `
+    <div class="meal-card meal-read-card">
+      <div class="meal-card-head">
+        <strong>${esc(d.captainName || '')}</strong>
+        <span class="badge red" style="margin-right:auto;">خصم: ${esc(d.daysLabel || '')}</span>
+      </div>
+      <div class="plan-content meal-read-text">
+        ${d.reason ? esc(d.reason) : '<span class="muted">بدون سبب مكتوب</span>'}
+        <div style="margin-top:6px; font-size:12px; color:var(--muted);">${localDateTime(d.createdAt)}${d.createdBy ? ' · سجله ' + esc(d.createdBy) : ''}</div>
+      </div>
+      ${d.photo ? `<div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(d.photo)}" alt="صورة الخصم"></div>` : ''}
+      ${withDelete ? `<div style="display:flex; justify-content:flex-end; margin-top:8px;">
+        <button type="button" class="btn xs danger" data-act="discount-delete" data-id="${esc(d.id)}">حذف الخصم</button>
+      </div>` : ''}
+    </div>`;
+}
+
+function myDiscounts() {
+  return (S.state && Array.isArray(S.state.discounts)) ? S.state.discounts : [];
+}
+
+function discountsHtml() {
+  const list = myDiscounts();
+  const capOpts = captains().map((c) =>
+    `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const dayOpts = DISCOUNT_DAY_OPTIONS.map((opt) =>
+    `<option value="${opt.days}">${esc(opt.label)}</option>`).join('');
+  return `
+    <div class="card">
+      <div class="card-title">إضافة خصم</div>
+      <form id="discountsForm">
+        <div class="field">
+          <label>الكابتن</label>
+          <select name="captainId" required>
+            <option value="">— اختر الكابتن —</option>
+            ${capOpts}
+          </select>
+        </div>
+        <div class="field">
+          <label>الخصم</label>
+          <select name="days" required>
+            <option value="">— اختر قيمة الخصم —</option>
+            ${dayOpts}
+          </select>
+        </div>
+        <div class="field">
+          <label>سبب الخصم</label>
+          <textarea name="reason" rows="3" maxlength="500" placeholder="اكتب سبب الخصم..."></textarea>
+        </div>
+        <div class="field">
+          <label>صورة الخصم</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <label class="btn xs outline">📷 رفع صورة
+              <input type="file" accept="image/*" data-discount-photo style="display:none">
+            </label>
+            <label class="btn xs outline">📸 تصوير بالكاميرا
+              <input type="file" accept="image/*" capture="environment" data-discount-photo style="display:none">
+            </label>
+          </div>
+          <input type="hidden" name="photo" value="">
+          <div class="result-photo-preview" data-discount-photo-preview></div>
+        </div>
+        <button class="btn" id="discountSaveButton" type="submit">حفظ الخصم</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-title">الخصومات المسجلة (${list.length})</div>
+      ${list.length
+        ? `<div class="meal-list">${list.map((d) => discountCardHtml(d, true)).join('')}</div>`
+        : '<div class="empty">لا توجد خصومات مسجلة</div>'}
+    </div>`;
+}
+
 function meHtml() {
   const myCoach = S.me.role === 'coach';
   const mine = myCoach ? clients() : [];
@@ -2410,6 +2504,12 @@ function meHtml() {
       <div class="kv"><span class="k">الصلاحية</span><span class="v">${roleLabel(S.me.role)}</span></div>
       <div class="kv"><span class="k">آخر مزامنة</span><span class="v">${S.lastSync}</span></div>
     </div>
+
+    ${myCoach && myDiscounts().length ? `
+    <div class="card">
+      <div class="card-title">الخصومات (${myDiscounts().length})</div>
+      <div class="meal-list">${myDiscounts().map((d) => discountCardHtml(d, false)).join('')}</div>
+    </div>` : ''}
 
     <form id="pinForm" class="card">
       <div class="card-title">تغيير الرقم السري</div>
@@ -2602,6 +2702,65 @@ function wireInputs() {
         await refresh();
       } catch (error) {
         toast(error.message || 'تعذر حفظ النظام الغذائي والتدريبي', 'err');
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  const discountsForm = document.getElementById('discountsForm');
+  if (discountsForm) {
+    discountsForm.addEventListener('change', async (event) => {
+      const input = event.target.closest('input[data-discount-photo]');
+      if (!input) return;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!file.type || file.type.indexOf('image/') !== 0) {
+        toast('اختر ملف صورة صالحًا', 'err');
+        input.value = '';
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        toast('حجم الصورة أكبر من 15 ميجابايت', 'err');
+        input.value = '';
+        return;
+      }
+      input.disabled = true;
+      try {
+        const photo = await compressMealPhoto(file);
+        const hidden = discountsForm.querySelector('[name="photo"]');
+        if (hidden) hidden.value = photo;
+        const slot = discountsForm.querySelector('[data-discount-photo-preview]');
+        if (slot) slot.innerHTML = discountPhotoPreviewHtml(photo);
+        toast('تم رفع الصورة', 'ok');
+      } catch (e) {
+        toast(e.message || 'تعذر رفع الصورة', 'err');
+        console.error(e);
+      } finally {
+        input.disabled = false;
+        input.value = '';
+      }
+    });
+
+    discountsForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fd = new FormData(discountsForm);
+      const captainId = String(fd.get('captainId') || '');
+      const daysRaw = String(fd.get('days') || '');
+      if (!captainId) { toast('اختر الكابتن من القائمة', 'err'); return; }
+      if (!daysRaw) { toast('اختر قيمة الخصم من القائمة', 'err'); return; }
+      const btn = document.getElementById('discountSaveButton');
+      if (btn) btn.disabled = true;
+      try {
+        await api('discount.save', {
+          captainId,
+          days: Number(daysRaw),
+          reason: String(fd.get('reason') || ''),
+          photo: String(fd.get('photo') || ''),
+        });
+        toast('تم حفظ الخصم', 'ok');
+        await refresh();
+      } catch (error) {
+        toast(error.message || 'تعذر حفظ الخصم', 'err');
         if (btn) btn.disabled = false;
       }
     });
@@ -3129,6 +3288,28 @@ root.addEventListener('click', async (e) => {
       } catch (err) {
         toast(err.message || 'تعذر حذف النظام', 'err');
       }
+      return;
+    }
+
+    if (act === 'discount-delete') {
+      if (!confirm('حذف هذا الخصم نهائيًا؟')) return;
+      try {
+        await api('discount.delete', { id: t.dataset.id });
+        await refresh();
+        toast('تم حذف الخصم', 'ok');
+      } catch (err) {
+        toast(err.message || 'تعذر حذف الخصم', 'err');
+      }
+      return;
+    }
+
+    if (act === 'discount-photo-remove') {
+      const dForm = document.getElementById('discountsForm');
+      if (!dForm) return;
+      const dHidden = dForm.querySelector('[name="photo"]');
+      if (dHidden) dHidden.value = '';
+      const dSlot = dForm.querySelector('[data-discount-photo-preview]');
+      if (dSlot) dSlot.innerHTML = '';
       return;
     }
 

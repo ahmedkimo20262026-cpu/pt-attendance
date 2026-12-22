@@ -111,6 +111,7 @@ function emptyDb() {
     rotationClients: [],
     floorReports: [],
     deletionLog: [],
+    discounts: [],
     nutritionTraining: { nutrition: '', training: '', updatedAt: '', updatedBy: '' },
     updatedAt: new Date().toISOString(),
   };
@@ -512,6 +513,35 @@ function rotationClientView(client) {
   };
 }
 
+const DISCOUNT_DAY_OPTIONS = [
+  { days: 0.25, label: 'ربع يوم' },
+  { days: 0.5, label: 'نصف يوم' },
+  { days: 0.75, label: '3/4 يوم' },
+  { days: 1, label: 'يوم' },
+  { days: 2, label: 'يومين' },
+  { days: 3, label: '3 أيام' },
+  { days: 4, label: '4 أيام' },
+  { days: 5, label: '5 أيام' },
+];
+
+function discountView(d) {
+  return {
+    id: d.id,
+    captainId: d.captainId || '',
+    captainName: d.captainName || '',
+    days: typeof d.days === 'number' ? d.days : 0,
+    daysLabel: d.daysLabel || '',
+    reason: d.reason || '',
+    photo: d.photo || '',
+    createdAt: d.createdAt || '',
+    createdBy: d.createdBy || '',
+  };
+}
+
+function discountDayOption(days) {
+  return DISCOUNT_DAY_OPTIONS.find((opt) => opt.days === days) || null;
+}
+
 function stateFor(acc) {
   const state = {
     me: { id: acc.id, name: acc.name, role: acc.role, refId: acc.refId || '' },
@@ -545,6 +575,13 @@ function stateFor(acc) {
       })
       .filter((captain) => acc.role === 'manager' || captain.id === acc.refId);
     state.rotationClients = visibleRotationClients(acc).map(rotationClientView);
+  }
+  if (acc.role === 'manager' || acc.role === 'coach') {
+    const allDiscounts = Array.isArray(db.discounts) ? db.discounts : [];
+    state.discounts = (acc.role === 'manager'
+      ? allDiscounts
+      : allDiscounts.filter((d) => d && d.captainId === acc.refId)
+    ).map(discountView);
   }
   if (acc.role === 'manager') {
     state.accounts = db.accounts.map((a) => ({
@@ -1058,6 +1095,51 @@ const ops = {
     if (acc.pin !== oldPin) throw new HttpError(400, 'الرقم السري الحالي غير صحيح');
     if (!/^\d{4,10}$/.test(newPin)) throw new HttpError(400, 'الرقم السري الجديد أرقام فقط (4-10 خانات)');
     acc.pin = newPin;
+    saveDb();
+    return { ok: true };
+  },
+
+  /* ------------------------------------------------------------ discounts */
+  'discount.save'(acc, data) {
+    requireManager(acc);
+    if (!Array.isArray(db.discounts)) db.discounts = [];
+    const captainId = cleanStr(data.captainId, 40);
+    const captain = db.captains.find((c) => c.id === captainId);
+    if (!captain) throw new HttpError(400, 'اختر الكابتن من القائمة');
+    const option = discountDayOption(Number(data.days));
+    if (!option) throw new HttpError(400, 'اختر قيمة الخصم من القائمة');
+    const reason = cleanStr(data.reason, 500);
+    let photo = '';
+    if (data.photo !== undefined && data.photo !== null && data.photo !== '') {
+      const p = typeof data.photo === 'string' ? data.photo : '';
+      if (!/^data:image\/(jpeg|png|webp);base64,/.test(p)) throw new HttpError(400, 'صورة الخصم غير صالحة');
+      if (p.length > 120000) throw new HttpError(413, 'حجم صورة الخصم كبير جدًا');
+      photo = p;
+    }
+    const now = new Date().toISOString();
+    const discount = {
+      id: uid('disc'),
+      captainId,
+      captainName: captain.name,
+      days: option.days,
+      daysLabel: option.label,
+      reason,
+      photo,
+      createdAt: now,
+      createdBy: acc.name,
+    };
+    db.discounts.unshift(discount);
+    saveDb();
+    return { discount: discountView(discount) };
+  },
+
+  'discount.delete'(acc, data) {
+    requireManager(acc);
+    const list = Array.isArray(db.discounts) ? db.discounts : [];
+    const index = list.findIndex((d) => d && d.id === cleanStr(data.id, 40));
+    if (index < 0) throw new HttpError(404, 'الخصم غير موجود');
+    list.splice(index, 1);
+    db.discounts = list;
     saveDb();
     return { ok: true };
   },
