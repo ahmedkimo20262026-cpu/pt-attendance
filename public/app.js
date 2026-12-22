@@ -21,14 +21,14 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-const FLOOR_TASKS = ['تكيفات', 'إضاءة', 'ستاير', 'نظافة', 'أرضيات', 'مرايات', 'أجهزة', 'البار', 'خشب', 'زرع', 'الضامبل', 'الاكسسوارات'];
+const AR_DAYS = [T('الأحد'), T('الاثنين'), T('الثلاثاء'), T('الأربعاء'), T('الخميس'), T('الجمعة'), T('السبت')];
+const AR_MONTHS = [T('يناير'), T('فبراير'), T('مارس'), T('أبريل'), T('مايو'), T('يونيو'),
+  T('يوليو'), T('أغسطس'), T('سبتمبر'), T('أكتوبر'), T('نوفمبر'), T('ديسمبر')];
+const FLOOR_TASKS = [T('تكيفات'), T('إضاءة'), T('ستاير'), T('نظافة'), T('أرضيات'), T('مرايات'), T('أجهزة'), T('البار'), T('خشب'), T('زرع'), T('الضامبل'), T('الاكسسوارات')];
 const FLOOR_STATUSES = [
-  { id: 'good', label: 'سليم / تم' },
-  { id: 'cleaning', label: 'يحتاج نظافة' },
-  { id: 'maintenance', label: 'يحتاج صيانة' },
+  { id: 'good', label: T('سليم / تم') },
+  { id: 'cleaning', label: T('يحتاج نظافة') },
+  { id: 'maintenance', label: T('يحتاج صيانة') },
 ];
 
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -75,13 +75,13 @@ function shiftMonth(ym, delta) {
   const d = new Date(p[0], p[1] - 1 + delta, 1);
   return d.getFullYear() + '-' + pad(d.getMonth() + 1);
 }
-function cur() { return (S.state && S.state.settings && S.state.settings.currency) || 'ج.م'; }
+function cur() { return T((S.state && S.state.settings && S.state.settings.currency) || 'ج.م'); }
 function money(n) {
   const v = Number(n) || 0;
   return v.toLocaleString('en-US') + ' ' + cur();
 }
 function roleLabel(r) {
-  return r === 'manager' ? 'مدير' : r === 'coach' ? 'كابتن' : r === 'reception' ? 'ريسيبشن' : r;
+  return r === 'manager' ? T('مدير') : r === 'coach' ? T('كابتن') : r === 'reception' ? T('ريسيبشن') : r;
 }
 
 /* ------------------------------------------------------------------ state */
@@ -131,8 +131,8 @@ async function api(op, data) {
   });
   let j = {};
   try { j = await r.json(); } catch (e) { /* ignore */ }
-  if (r.status === 401) { doLogout(true); throw new Error(j.error || 'انتهت الجلسة'); }
-  if (!r.ok || j.error) throw new Error(j.error || 'حدث خطأ');
+  if (r.status === 401) { doLogout(true); throw new Error(T(j.error || 'انتهت الجلسة')); }
+  if (!r.ok || j.error) throw new Error(T(j.error || 'حدث خطأ'));
   return j;
 }
 
@@ -169,7 +169,7 @@ async function loadFloorScreen() {
       S.floorForm.photo = report ? (report.photo || '') : '';
     }
   } catch (e) {
-    S.floorError = e.message || 'تعذر تحميل تقارير الفحص';
+    S.floorError = T(e.message || 'تعذر تحميل تقارير الفحص');
     if (S.view === 'floor') toast(S.floorError, 'err');
   } finally {
     S.floorLoading = false;
@@ -187,7 +187,7 @@ async function refresh(silent) {
     }
     if (!silent || S.state.version !== prev) render();
   } catch (e) {
-    if (!silent) toast(e.message, 'err');
+    if (!silent) toast(T(e.message), 'err');
   }
 }
 
@@ -246,9 +246,9 @@ async function syncFromServer(knownVersion) {
 
 async function loadUsers() {
   const r = await fetch('/api/users');
-  if (!r.ok) throw new Error('تعذر تحميل حسابات الدخول');
+  if (!r.ok) throw new Error(T('تعذر تحميل حسابات الدخول'));
   const users = await r.json();
-  if (!Array.isArray(users)) throw new Error('استجابة حسابات الدخول غير صالحة');
+  if (!Array.isArray(users)) throw new Error(T('استجابة حسابات الدخول غير صالحة'));
   S.users = users;
 }
 
@@ -259,7 +259,7 @@ async function loadPublicClients() {
 
 async function download(url, filename) {
   const r = await fetch(url, { headers: { Authorization: 'Bearer ' + S.token } });
-  if (!r.ok) { toast('فشل التحميل', 'err'); return; }
+  if (!r.ok) { toast(T('فشل التحميل'), 'err'); return; }
   const blob = await r.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -284,7 +284,7 @@ function openPendingClient() {
   const c = clients().find((x) => x.id === id);
   if (!c) {
     S.pendingClientId = '';
-    toast('العميل غير موجود أو خارج نطاق حسابك', 'err');
+    toast(T('العميل غير موجود أو خارج نطاق حسابك'), 'err');
     return false;
   }
   S.pendingClientId = '';
@@ -308,13 +308,13 @@ function openAppQrModal() {
   back.className = 'modal-back';
   back.innerHTML = `
     <div class="modal" style="text-align:center">
-      <h3>باركود فتح التطبيق</h3>
-      <img src="${qr}" alt="باركود التطبيق" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
+      <h3>${T("باركود فتح التطبيق")}</h3>
+      <img src="${qr}" alt="${T("باركود التطبيق")}" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
       <div style="direction:ltr;word-break:break-all;margin:12px 0">${esc(url)}</div>
       <div class="m-actions" style="justify-content:center">
-        <a class="btn" href="${qr}" target="_blank" rel="noopener">فتح / تنزيل الباركود</a>
-        <a class="btn outline" href="${esc(url)}" target="_blank" rel="noopener">فتح التطبيق</a>
-        <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
+        <a class="btn" href="${qr}" target="_blank" rel="noopener">${T("فتح / تنزيل الباركود")}</a>
+        <a class="btn outline" href="${esc(url)}" target="_blank" rel="noopener">${T("فتح التطبيق")}</a>
+        <button class="btn ghost" type="button" data-x="cancel">${T("إغلاق")}</button>
       </div>
     </div>`;
   document.body.appendChild(back);
@@ -330,12 +330,12 @@ function openClientQrModal(c) {
   back.className = 'modal-back';
   back.innerHTML = `
     <div class="modal" style="text-align:center">
-      <h3>باركود العميل — ${esc(c.name)}</h3>
-      <img src="${qr}" alt="باركود العميل" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
-      <div class="note" style="margin:12px 0">مسح الباركود يفتح صفحة عرض النظام الغذائي والتدريبي وجلسات البرايفت للعميل (للاطلاع والمشاهدة فقط).</div>
+      <h3>${T("باركود العميل")} — ${esc(c.name)}</h3>
+      <img src="${qr}" alt="${T("باركود العميل")}" style="width:min(300px,100%);aspect-ratio:1;border:1px solid var(--line);border-radius:12px;background:white">
+      <div class="note" style="margin:12px 0">${T("مسح الباركود يفتح صفحة عرض النظام الغذائي والتدريبي وجلسات البرايفت للعميل (للاطلاع والمشاهدة فقط")}).</div>
       <div class="m-actions" style="justify-content:center">
-        <a class="btn" href="${qr}" target="_blank" rel="noopener">فتح / تنزيل الباركود</a>
-        <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
+        <a class="btn" href="${qr}" target="_blank" rel="noopener">${T("فتح / تنزيل الباركود")}</a>
+        <button class="btn ghost" type="button" data-x="cancel">${T("إغلاق")}</button>
       </div>
     </div>`;
   document.body.appendChild(back);
@@ -353,7 +353,7 @@ function normalizeWhatsAppPhone(phone) {
 }
 
 function clientShareMessage(c) {
-  return `أهلاً ${c.name} 👋\nدي خطتك الغذائية والتدريبية وجلسات البرايفت الخاصة بيك للاطلاع والمشاهدة فقط:\n${clientPublicUrl(c.id)}`;
+  return `${T("أهلاً")} ${c.name} 👋\n${T("دي خطتك الغذائية والتدريبية وجلسات البرايفت الخاصة بيك للاطلاع والمشاهدة فقط")}:\n${clientPublicUrl(c.id)}`;
 }
 
 async function copyToClipboard(text) {
@@ -393,25 +393,25 @@ function openSendClientModal(c) {
   back.className = 'modal-back';
   back.innerHTML = `
     <div class="modal">
-      <h3>إرسال النظام وجلسات البرايفت — ${esc(c.name)}</h3>
-      <div class="note" style="margin-bottom:10px">هيتم إرسال رابط صفحة للعميل للاطلاع والمشاهدة فقط، بدون أي صلاحية تعديل.</div>
+      <h3>${T("إرسال النظام وجلسات البرايفت")} — ${esc(c.name)}</h3>
+      <div class="note" style="margin-bottom:10px">${T("هيتم إرسال رابط صفحة للعميل للاطلاع والمشاهدة فقط، بدون أي صلاحية تعديل")}.</div>
       ${c.phone
-        ? `<div class="kv"><span class="k">هاتف العميل</span><span class="v" dir="ltr">${esc(c.phone)}</span></div>`
-        : `<div class="note" style="margin-bottom:10px">رقم الهاتف غير مسجل؛ يمكنك نسخ الرابط أو الرسالة وإرسالها يدويًا.</div>`}
+        ? `<div class="kv"><span class="k">${T("هاتف العميل")}</span><span class="v" dir="ltr">${esc(c.phone)}</span></div>`
+        : `<div class="note" style="margin-bottom:10px">${T("رقم الهاتف غير مسجل؛ يمكنك نسخ الرابط أو الرسالة وإرسالها يدويًا")}.</div>`}
       <div class="field" style="margin-top:10px">
-        <label for="sendClientMessage">نص الرسالة</label>
+        <label for="sendClientMessage">${T("نص الرسالة")}</label>
         <textarea id="sendClientMessage" readonly rows="4" style="min-height:110px">${esc(message)}</textarea>
       </div>
       <div class="field">
-        <label for="sendClientUrl">رابط الصفحة</label>
+        <label for="sendClientUrl">${T("رابط الصفحة")}</label>
         <input id="sendClientUrl" readonly value="${esc(url)}" style="direction:ltr">
       </div>
       <div class="m-actions" style="flex-wrap:wrap">
-        <a class="btn" id="sendClientWhatsApp" href="${esc(waUrl)}" target="_blank" rel="noopener">إرسال على واتساب</a>
-        <button class="btn outline" type="button" id="sendClientCopyMessage">نسخ الرسالة</button>
-        <button class="btn outline" type="button" id="sendClientCopyUrl">نسخ الرابط</button>
-        <a class="btn outline" href="${esc(url)}" target="_blank" rel="noopener">معاينة الصفحة</a>
-        <button class="btn ghost" type="button" data-x="cancel">إغلاق</button>
+        <a class="btn" id="sendClientWhatsApp" href="${esc(waUrl)}" target="_blank" rel="noopener">${T("إرسال على واتساب")}</a>
+        <button class="btn outline" type="button" id="sendClientCopyMessage">${T("نسخ الرسالة")}</button>
+        <button class="btn outline" type="button" id="sendClientCopyUrl">${T("نسخ الرابط")}</button>
+        <a class="btn outline" href="${esc(url)}" target="_blank" rel="noopener">${T("معاينة الصفحة")}</a>
+        <button class="btn ghost" type="button" data-x="cancel">${T("إغلاق")}</button>
       </div>
     </div>`;
   document.body.appendChild(back);
@@ -420,41 +420,41 @@ function openSendClientModal(c) {
   back.querySelector('[data-x="cancel"]').addEventListener('click', close);
   back.querySelector('#sendClientCopyMessage').addEventListener('click', async () => {
     const ok = await copyToClipboard(message);
-    toast(ok ? 'تم نسخ الرسالة' : 'تعذر نسخ الرسالة', ok ? 'ok' : 'err');
+    toast(ok ? T('تم نسخ الرسالة') : T('تعذر نسخ الرسالة'), ok ? 'ok' : 'err');
   });
   back.querySelector('#sendClientCopyUrl').addEventListener('click', async () => {
     const ok = await copyToClipboard(url);
-    toast(ok ? 'تم نسخ الرابط' : 'تعذر نسخ الرابط', ok ? 'ok' : 'err');
+    toast(ok ? T('تم نسخ الرابط') : T('تعذر نسخ الرابط'), ok ? 'ok' : 'err');
   });
 }
 
 function publicPlanHtml(nt) {
   if (!nt || typeof nt !== 'object') {
-    return `<div class="card"><div class="card-title">النظام الغذائي والتدريبي</div><div class="note">لم يقم الكابتن بإضافة نظام غذائي أو تدريبي بعد.</div></div>`;
+    return `<div class="card"><div class="card-title">${T("النظام الغذائي والتدريبي")}</div><div class="note">${T("لم يقم الكابتن بإضافة نظام غذائي أو تدريبي بعد")}.</div></div>`;
   }
-  const updated = nt.updatedAt ? `آخر تحديث: ${localDateTime(nt.updatedAt)}` : '';
+  const updated = nt.updatedAt ? `${T("آخر تحديث")}: ${localDateTime(nt.updatedAt)}` : '';
   const macros = [
-    nt.calories ? `السعرات: ${esc(nt.calories)}` : '',
-    nt.protein ? `البروتين: ${esc(nt.protein)}` : '',
-    nt.carbs ? `الكربوهيدرات: ${esc(nt.carbs)}` : '',
-    nt.fats ? `الدهون: ${esc(nt.fats)}` : '',
+    nt.calories ? `${T("السعرات")}: ${esc(nt.calories)}` : '',
+    nt.protein ? `${T("البروتين")}: ${esc(nt.protein)}` : '',
+    nt.carbs ? `${T("الكربوهيدرات")}: ${esc(nt.carbs)}` : '',
+    nt.fats ? `${T("الدهون")}: ${esc(nt.fats)}` : '',
   ].filter(Boolean);
   return `
     <div class="card client-plan-card">
-      <div class="card-title">النظام الغذائي والتدريبي</div>
+      <div class="card-title">${T("النظام الغذائي والتدريبي")}</div>
       <div class="row-sub" style="margin-bottom:10px">
-        ${nt.nutritionDate ? `تاريخ النظام: ${esc(nt.nutritionDate)}` : ''}
+        ${nt.nutritionDate ? `${T("تاريخ النظام")}: ${esc(nt.nutritionDate)}` : ''}
         ${nt.nutritionDate && updated ? ' · ' : ''}${updated}
       </div>
       <div class="plans-grid">
         <section class="plan-box nutrition">
-          <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+          <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>${T("النظام الغذائي")}</h3></div>
           ${macros.length ? `<div class="plan-badges">${macros.map((b) => `<span class="badge gray">${b}</span>`).join('')}</div>` : ''}
           ${mealsReadHtml(nt)}
           ${nt.captainNotes ? `<div class="plan-content">${esc(nt.captainNotes)}</div>` : ''}
         </section>
         <section class="plan-box training">
-          <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+          <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>${T("النظام التدريبي")}</h3></div>
           ${trainingReadHtml(nt)}
         </section>
       </div>
@@ -465,43 +465,43 @@ function publicPlanHtml(nt) {
 function renderPublicClient() {
   const c = S.publicClient;
   if (!c) {
-    root.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="empty"><div class="big">😕</div>العميل غير موجود</div></div></div>`;
+    root.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="empty"><div class="big">😕</div>${T("العميل غير موجود")}</div></div></div>`;
     return;
   }
   const progress = c.sessions ? Math.min(100, Math.round((c.attended / c.sessions) * 100)) : 0;
   const attDates = Array.isArray(c.attDates) ? c.attDates : [];
   const attendanceHtml = attDates.length
     ? `<div class="chips">${attDates.map((d) => `<span class="chip">${dateValue(fmtShort(d))}</span>`).join('')}</div>`
-    : `<div class="note">لا يوجد حضور مسجل حتى الآن.</div>`;
+    : `<div class="note">${T("لا يوجد حضور مسجل حتى الآن")}.</div>`;
   root.innerHTML = `
     <div class="login-wrap">
-      <div class="login-card" style="max-width:760px;text-align:right">
+      <div class="login-card" style="max-width:760px;text-align:start">
         <div style="text-align:center">
           <div class="brand-mark"><img src="/crossfit-oxygen.jpeg" alt="CrossFit Oxygen"></div>
           <h1>${esc(c.name)}</h1>
-          <div class="sub">${esc(c.captainName || '—')} · كود ${esc(c.code || '—')}</div>
+          <div class="sub">${esc(c.captainName || '—')} · ${T("كود")} ${esc(c.code || '—')}</div>
         </div>
         <div class="stats" style="grid-template-columns:repeat(3,1fr)">
-          <div class="stat"><div class="n">${c.sessions || 0}</div><div class="l">جلسات البرايفت</div></div>
-          <div class="stat blue"><div class="n">${c.attended || 0}</div><div class="l">عدد الحضور</div></div>
-          <div class="stat ${c.remaining > 0 ? 'red' : ''}"><div class="n">${c.remaining || 0}</div><div class="l">المتبقي</div></div>
+          <div class="stat"><div class="n">${c.sessions || 0}</div><div class="l">${T("جلسات البرايفت")}</div></div>
+          <div class="stat blue"><div class="n">${c.attended || 0}</div><div class="l">${T("عدد الحضور")}</div></div>
+          <div class="stat ${c.remaining > 0 ? 'red' : ''}"><div class="n">${c.remaining || 0}</div><div class="l">${T("المتبقي")}</div></div>
         </div>
         <div class="card">
-          <div class="card-title">بيانات الاشتراك</div>
-          <div class="kv"><span class="k">الكابتن</span><span class="v">${esc(c.captainName || '—')}</span></div>
-          <div class="kv"><span class="k">الكود / الرقم</span><span class="v">${esc(c.code || '—')}</span></div>
-          <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${c.subStart ? dateValue(fmtShort(c.subStart)) : '—'}</span></div>
-          <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${c.subEnd ? dateValue(fmtShort(c.subEnd)) : '—'}</span></div>
-          <div class="kv"><span class="k">الحالة</span><span class="v">${c.active ? (c.subEnd && c.subEnd < todayStr() ? 'منتهي' : 'نشط') : 'ملغي'}</span></div>
+          <div class="card-title">${T("بيانات الاشتراك")}</div>
+          <div class="kv"><span class="k">${T("الكابتن")}</span><span class="v">${esc(c.captainName || '—')}</span></div>
+          <div class="kv"><span class="k">${T("الكود / الرقم")}</span><span class="v">${esc(c.code || '—')}</span></div>
+          <div class="kv"><span class="k">${T("تاريخ الاشتراك")}</span><span class="v">${c.subStart ? dateValue(fmtShort(c.subStart)) : '—'}</span></div>
+          <div class="kv"><span class="k">${T("تاريخ الانتهاء")}</span><span class="v">${c.subEnd ? dateValue(fmtShort(c.subEnd)) : '—'}</span></div>
+          <div class="kv"><span class="k">${T("الحالة")}</span><span class="v">${c.active ? (c.subEnd && c.subEnd < todayStr() ? T('منتهي') : T('نشط')) : T('ملغي')}</span></div>
           ${c.sessions ? `<div class="bar" style="margin-top:14px"><i class="${c.remaining === 0 ? 'over' : progress > 85 ? 'warn' : ''}" style="width:${progress}%"></i></div>` : ''}
         </div>
         <div class="card">
-          <div class="card-title">جلسات البرايفت</div>
-          <div class="row-sub" style="margin-bottom:10px">إجمالي الجلسات: <strong>${c.sessions || 0}</strong> · الحضور: <strong>${c.attended || 0}</strong> · المتبقي: <strong>${c.remaining || 0}</strong></div>
+          <div class="card-title">${T("جلسات البرايفت")}</div>
+          <div class="row-sub" style="margin-bottom:10px">${T("إجمالي الجلسات")}: <strong>${c.sessions || 0}</strong> · ${T("الحضور")}: <strong>${c.attended || 0}</strong> · ${T("المتبقي")}: <strong>${c.remaining || 0}</strong></div>
           ${attendanceHtml}
         </div>
         ${publicPlanHtml(c.nutritionTraining)}
-        <div class="note" style="text-align:center">هذه الصفحة للاطلاع والمشاهدة فقط ولا يمكن تعديل أي بيانات منها.</div>
+        <div class="note" style="text-align:center">${T("هذه الصفحة للاطلاع والمشاهدة فقط ولا يمكن تعديل أي بيانات منها")}.</div>
       </div>
     </div>`;
 }
@@ -509,13 +509,13 @@ function renderPublicClient() {
 /* ------------------------------------------------------------------ login */
 function renderLogin() {
   const roles = [
-    { id: 'manager', label: 'المديرون' },
-    { id: 'coach', label: 'الكباتن' },
-    { id: 'reception', label: 'الريسيبشن' },
-    { id: 'client', label: 'العملاء' },
+    { id: 'manager', label: T('المديرون') },
+    { id: 'coach', label: T('الكباتن') },
+    { id: 'reception', label: T('الريسيبشن') },
+    { id: 'client', label: T('العملاء') },
   ].filter((r) => S.users.some((u) => u.role === r.id));
   if (!roles.some((r) => r.id === 'client') && S.publicClients.length) {
-    roles.push({ id: 'client', label: 'العملاء' });
+    roles.push({ id: 'client', label: T('العملاء') });
   }
 
   if (S.loginRole !== 'client' && !S.users.some((u) => u.role === S.loginRole)) {
@@ -531,7 +531,7 @@ function renderLogin() {
       <div class="login-card">
         <div class="brand-mark"><img src="/crossfit-oxygen.jpeg" alt="CrossFit Oxygen"></div>
         <h1>CROSSFIT OXYGEN C2</h1>
-        <div class="sub">سجّل الدخول للمتابعة بين الكباتن والريسيبشن</div>
+        <div class="sub">${T("سجّل الدخول للمتابعة بين الكباتن والريسيبشن")}</div>
 
         <div class="role-tabs">
           ${roles.map((r) => `<button data-act="login-role" data-role="${r.id}" class="${r.id === S.loginRole ? 'active' : ''}">${r.label}</button>`).join('')}
@@ -539,23 +539,23 @@ function renderLogin() {
 
         <form id="loginForm">
           <div class="field">
-            <label>الاسم</label>
+            <label>${T("الاسم")}</label>
             <select name="name">
               ${names.map((n) => `<option value="${esc(n.name)}" ${n.name === S.loginName ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
             </select>
           </div>
           <div class="field">
-            <label>${S.loginRole === 'client' ? 'الكود / الرقم السري' : 'الرقم السري'}</label>
-            <input name="pin" type="${S.loginRole === 'client' ? 'password' : 'password'}" inputmode="text" autocomplete="${S.loginRole === 'client' ? 'off' : 'current-password'}" placeholder="${S.loginRole === 'client' ? 'كود العميل' : '••••'}" required>
+            <label>${S.loginRole === 'client' ? T('الكود / الرقم السري') : T('الرقم السري')}</label>
+            <input name="pin" type="${S.loginRole === 'client' ? 'password' : 'password'}" inputmode="text" autocomplete="${S.loginRole === 'client' ? 'off' : 'current-password'}" placeholder="${S.loginRole === 'client' ? T('كود العميل') : '••••'}" required>
           </div>
-          <button class="btn" type="submit" id="loginBtn">دخول</button>
+          <button class="btn" type="submit" id="loginBtn">${T("دخول")}</button>
         </form>
         <div class="note" style="margin-top:14px;text-align:center">
-          البيانات محفوظة على خادم المنشأة ومتزامنة بين جميع الأجهزة
+          ${T("البيانات محفوظة على خادم المنشأة ومتزامنة بين جميع الأجهزة")}
         </div>
         <div style="margin-top:16px;text-align:center">
-          <img src="${qrImageUrl(appPublicUrl(), 150)}" alt="باركود رابط التطبيق" style="width:150px;height:150px;border:1px solid var(--line);border-radius:10px;padding:6px;background:white">
-          <div class="sub" style="margin:8px 0 0">امسح الباركود لفتح التطبيق على الموبايل</div>
+          <img src="${qrImageUrl(appPublicUrl(), 150)}" alt="${T("باركود رابط التطبيق")}" style="width:150px;height:150px;border:1px solid var(--line);border-radius:10px;padding:6px;background:white">
+          <div class="sub" style="margin:8px 0 0">${T("امسح الباركود لفتح التطبيق على الموبايل")}</div>
         </div>
       </div>
     </div>`;
@@ -577,7 +577,7 @@ function renderLogin() {
           }),
         });
         const j = await r.json();
-        if (!r.ok) throw new Error(j.error || 'بيانات الدخول غير صحيحة');
+        if (!r.ok) throw new Error(T(j.error || 'بيانات الدخول غير صحيحة'));
         S.publicClient = j;
         S.pendingClientId = '';
         renderPublicClient();
@@ -589,7 +589,7 @@ function renderLogin() {
         body: JSON.stringify({ name: form.elements['name'].value, pin: form.elements['pin'].value }),
       });
       const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'خطأ في الدخول');
+      if (!r.ok) throw new Error(T(j.error || 'خطأ في الدخول'));
       S.token = j.token;
       localStorage.setItem('pt_token', j.token);
       await loadState();
@@ -597,11 +597,11 @@ function renderLogin() {
       openPendingClient();
       render();
       connectSSE();
-      toast('أهلاً ' + j.me.name, 'ok');
+      toast(T('أهلاً ') + j.me.name, 'ok');
     } catch (err) {
-      toast(err.message, 'err');
+      toast(T(err.message), 'err');
       btn.disabled = false;
-      btn.textContent = 'دخول';
+      btn.textContent = T('دخول');
       form.elements['pin'].value = '';
       form.elements['pin'].focus();
     }
@@ -625,7 +625,7 @@ async function doLogout(silent) {
   try {
     await loadUsers();
   } catch (e) {
-    toast(e.message || 'تعذر تحديث حسابات الدخول', 'err');
+    toast(T(e.message || 'تعذر تحديث حسابات الدخول'), 'err');
   }
   render();
 }
@@ -683,15 +683,15 @@ function filteredClients() {
 
 /* ------------------------------------------------------------- navigation */
 const VIEWS = {
-  home: { label: 'الحضور', ico: '✓' },
-  clients: { label: 'العملاء', ico: '👥' },
-  rotation: { label: 'روتيشن العملاء', ico: '↻', rotation: true },
-  floor: { label: 'مهام الفلور', ico: '🧰', floor: true },
-  plans: { label: 'تغذية وتدريب', ico: '🥗' },
-  discounts: { label: 'الخصومات', ico: '📉' },
-  compare: { label: 'المقارنة', ico: '⚖', mgr: true },
-  manage: { label: 'الإدارة', ico: '⚙', mgr: true },
-  me: { label: 'حسابي', ico: '👤' },
+  home: { label: T('الحضور'), ico: '✓' },
+  clients: { label: T('العملاء'), ico: '👥' },
+  rotation: { label: T('روتيشن العملاء'), ico: '↻', rotation: true },
+  floor: { label: T('مهام الفلور'), ico: '🧰', floor: true },
+  plans: { label: T('تغذية وتدريب'), ico: '🥗' },
+  discounts: { label: T('الخصومات'), ico: '📉' },
+  compare: { label: T('المقارنة'), ico: '⚖', mgr: true },
+  manage: { label: T('الإدارة'), ico: '⚙', mgr: true },
+  me: { label: T('حسابي'), ico: '👤' },
 };
 
 function go(view, params) {
@@ -728,7 +728,7 @@ function render() {
     }).join('');
 
   const title = S.view === 'client'
-    ? (S.me.role === 'reception' ? 'حضور العميل' : 'تفاصيل العميل')
+    ? (S.me.role === 'reception' ? T('حضور العميل') : T('تفاصيل العميل'))
     : (VIEWS[S.view] ? VIEWS[S.view].label : '');
 
   root.innerHTML = `
@@ -738,7 +738,7 @@ function render() {
           ${esc(title)}
           <small>${esc(S.me.name)} · ${roleLabel(S.me.role)} · <span class="sync-dot" id="syncDot"></span> <span id="syncTxt">${S.lastSync}</span></small>
         </div>
-        <button class="tb-btn" data-act="refresh">تحديث</button>
+        <button class="tb-btn" data-act="refresh">${T("تحديث")}</button>
       </header>
       <nav class="bottom-nav">${nav}</nav>
       <main class="main">${viewHtml()}</main>
@@ -759,7 +759,7 @@ function render() {
 }
 
 function fabHtml() {
-  return `<button class="fab" data-act="add-client" title="إضافة عميل">＋</button>`;
+  return `<button class="fab" data-act="add-client" title="${T("إضافة عميل")}">＋</button>`;
 }
 
 function viewHtml() {
@@ -784,16 +784,16 @@ function homeHtml() {
   const list = filteredClients();
   const here = list.filter((c) => hasMarked(c, S.date)).length;
   const side = mySide();
-  const sideLabel = side === 'coach' ? 'الكابتن' : 'الريسيبشن';
+  const sideLabel = side === 'coach' ? T('الكابتن') : T('الريسيبشن');
 
   const seg = S.me.role === 'manager' ? `
     <div class="seg ${S.side === 'coach' ? 'coach' : 'rec'}">
-      <button data-act="side" data-side="coach" class="${S.side === 'coach' ? 'active' : ''}">الكباتن</button>
-      <button data-act="side" data-side="reception" class="${S.side === 'reception' ? 'active' : ''}">الريسيبشن</button>
+      <button data-act="side" data-side="coach" class="${S.side === 'coach' ? 'active' : ''}">${T("الكباتن")}</button>
+      <button data-act="side" data-side="reception" class="${S.side === 'reception' ? 'active' : ''}">${T("الريسيبشن")}</button>
     </div>` : `
-    <span class="badge ${side === 'coach' ? 'blue' : 'green'}">تسجيل: ${sideLabel}</span>`;
+    <span class="badge ${side === 'coach' ? 'blue' : 'green'}">${T("تسجيل")}: ${sideLabel}</span>`;
 
-  const capOptions = ['<option value="all">كل الكباتن</option>']
+  const capOptions = [T('<option value="all">كل الكباتن</option>')]
     .concat(captains().map((c) => `<option value="${c.id}" ${S.capFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
     .join('');
 
@@ -801,7 +801,7 @@ function homeHtml() {
 
   return `
     <div class="toolbar">
-      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود أو الهاتف..." value="${esc(S.q)}"></div>
+      <div class="grow"><input class="search" id="q" placeholder="🔍 ${T("بحث بالاسم أو الكود أو الهاتف")}..." value="${esc(S.q)}"></div>
       ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
     </div>
 
@@ -811,28 +811,28 @@ function homeHtml() {
     </div>
 
     <div class="pill-row" style="margin-bottom:12px">
-      ${[['all', 'الكل'], ['miss', 'لم يحضروا'], ['here', 'حضروا'], ['due', 'عليهم مبلغ'], ['out', 'منتهين']]
+      ${[['all', T('الكل')], ['miss', T('لم يحضروا')], ['here', T('حضروا')], ['due', T('عليهم مبلغ')], ['out', T('منتهين')]]
       .filter(([k]) => S.me.role !== 'reception' || k === 'all' || k === 'miss' || k === 'here')
       .map(([k, l]) => `<button class="pill ${S.statusFilter === k ? 'active' : ''}" data-act="status" data-k="${k}">${l}</button>`).join('')}
     </div>
 
     <div class="stats">
-      <div class="stat"><div class="n">${list.length}</div><div class="l">إجمالي العملاء</div></div>
-      <div class="stat green"><div class="n">${here}</div><div class="l">حضروا ${dateValue(fmtDayMonth(S.date))}</div></div>
-      <div class="stat red"><div class="n">${list.length - here}</div><div class="l">لم يحضروا</div></div>
+      <div class="stat"><div class="n">${list.length}</div><div class="l">${T("إجمالي العملاء")}</div></div>
+      <div class="stat green"><div class="n">${here}</div><div class="l">${T("حضروا")} ${dateValue(fmtDayMonth(S.date))}</div></div>
+      <div class="stat red"><div class="n">${list.length - here}</div><div class="l">${T("لم يحضروا")}</div></div>
     </div>
 
     <div class="card" style="padding:11px 13px">
       <div class="row-actions">
-        <button class="btn sm" data-act="bulk" data-v="1">تسجيل الكل حاضر</button>
-        <button class="btn sm ghost" data-act="bulk" data-v="0">إلغاء الكل</button>
+        <button class="btn sm" data-act="bulk" data-v="1">${T("تسجيل الكل حاضر")}</button>
+        <button class="btn sm ghost" data-act="bulk" data-v="0">${T("إلغاء الكل")}</button>
         <span style="flex:1"></span>
         <span class="badge ${side === 'coach' ? 'blue' : 'green'}">${sideLabel}</span>
       </div>
     </div>
 
     <div class="list" id="list">
-      ${rows || `<div class="empty"><div class="big">🔍</div>لا يوجد عملاء مطابقون</div>`}
+      ${rows || `<div class="empty"><div class="big">🔍</div>${T("لا يوجد عملاء مطابقون")}</div>`}
     </div>`;
 }
 
@@ -852,16 +852,16 @@ function rowHtml(c) {
       <div class="row-main">
         <div class="row-title">
           ${esc(c.name)}
-          ${expired && !attendanceOnly ? '<span class="badge red">منتهي</span>' : ''}
-          ${c.sessions ? `<span class="badge gray">${att}/${total} جلسة</span>` : ''}
-          ${S.me.role === 'manager' && due > 0 ? `<span class="badge amber">مستحق ${money(due)}</span>` : ''}
+          ${expired && !attendanceOnly ? T('<span class="badge red">منتهي</span>') : ''}
+          ${c.sessions ? `<span class="badge gray">${att}/${total} ${T("جلسة")}</span>` : ''}
+          ${S.me.role === 'manager' && due > 0 ? `<span class="badge amber">${T("مستحق")} ${money(due)}</span>` : ''}
         </div>
-        <div class="row-sub">${esc(captainName(c.captainId))}${!attendanceOnly && c.phone ? ' · هاتف ' + esc(c.phone) : ''}${!attendanceOnly && c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}</div>
+        <div class="row-sub">${esc(captainName(c.captainId))}${!attendanceOnly && c.phone ? T(' · هاتف ') + esc(c.phone) : ''}${!attendanceOnly && c.subEnd ? T(' · ينتهي ') + dateValue(fmtShort(c.subEnd)) : ''}</div>
         ${total ? `<div class="bar"><i class="${barClass}" style="width:${pct}%"></i></div>` : ''}
       </div>
       <button class="att-btn ${marked ? (side === 'coach' ? 'on-coach' : 'on-rec') : ''}"
               data-act="toggle" data-id="${c.id}"
-              aria-label="${marked ? 'إلغاء الحضور' : 'تسجيل حضور'}">${marked ? '✓' : ''}</button>
+              aria-label="${marked ? T('إلغاء الحضور') : T('تسجيل حضور')}">${marked ? '✓' : ''}</button>
     </div>`;
 }
 
@@ -875,7 +875,7 @@ function clientsHtml() {
     return (c.name + ' ' + (c.code || '') + ' ' + (c.phone || '')).toLowerCase().indexOf(q) >= 0;
   });
 
-  const capOptions = ['<option value="all">كل الكباتن</option>']
+  const capOptions = [T('<option value="all">كل الكباتن</option>')]
     .concat(captains().map((c) => `<option value="${c.id}" ${S.capFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
     .join('');
 
@@ -885,20 +885,20 @@ function clientsHtml() {
 
   return `
     <div class="toolbar">
-      <div class="grow"><input class="search" id="q" placeholder="🔍 بحث بالاسم أو الكود أو الهاتف..." value="${esc(S.q)}"></div>
+      <div class="grow"><input class="search" id="q" placeholder="🔍 ${T("بحث بالاسم أو الكود أو الهاتف")}..." value="${esc(S.q)}"></div>
       ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
     </div>
 
     ${S.me.role === 'manager' && list.filter((client) => !client.phone).length
-      ? `<div class="note phone-backfill-note">${list.filter((client) => !client.phone).length} عميل بلا رقم هاتف. حدّث بياناتهم من زر التعديل لإكمال الأرقام المتاحة.</div>` : ''}
+      ? `<div class="note phone-backfill-note">${list.filter((client) => !client.phone).length} ${T("عميل بلا رقم هاتف. حدّث بياناتهم من زر التعديل لإكمال الأرقام المتاحة")}.</div>` : ''}
 
     ${totalDue > 0 ? `<div class="stats" style="grid-template-columns:1fr 1fr">
-      <div class="stat"><div class="n">${list.length}</div><div class="l">عدد العملاء</div></div>
-      <div class="stat red"><div class="n">${money(totalDue)}</div><div class="l">إجمالي المستحق</div></div>
+      <div class="stat"><div class="n">${list.length}</div><div class="l">${T("عدد العملاء")}</div></div>
+      <div class="stat red"><div class="n">${money(totalDue)}</div><div class="l">${T("إجمالي المستحق")}</div></div>
     </div>` : ''}
 
     <div class="list" id="list">
-      ${list.map((c) => clientCardHtml(c)).join('') || `<div class="empty"><div class="big">👥</div>لا يوجد عملاء</div>`}
+      ${list.map((c) => clientCardHtml(c)).join('') || `<div class="empty"><div class="big">👥</div>${T("لا يوجد عملاء")}</div>`}
     </div>`;
 }
 
@@ -915,23 +915,23 @@ function clientCardHtml(c) {
       <div class="row-main">
         <div class="row-title">
           ${esc(c.name)}
-          ${c.active === false ? '<span class="badge gray">ملغي</span>' : ''}
-          ${isExpired(c) ? '<span class="badge red">منتهي</span>' : ''}
+          ${c.active === false ? T('<span class="badge gray">ملغي</span>') : ''}
+          ${isExpired(c) ? T('<span class="badge red">منتهي</span>') : ''}
         </div>
         <div class="row-sub">
-          ${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}
-          ${c.phone ? ' · هاتف ' + esc(c.phone) : ''}
-          ${c.subStart ? ' · اشترك ' + dateValue(fmtShort(c.subStart)) : ''}
-          ${c.subEnd ? ' · ينتهي ' + dateValue(fmtShort(c.subEnd)) : ''}
+          ${esc(captainName(c.captainId))} · ${T("كود")} ${esc(c.code || '—')}
+          ${c.phone ? T(' · هاتف ') + esc(c.phone) : ''}
+          ${c.subStart ? T(' · اشترك ') + dateValue(fmtShort(c.subStart)) : ''}
+          ${c.subEnd ? T(' · ينتهي ') + dateValue(fmtShort(c.subEnd)) : ''}
         </div>
         ${plan ? `<div class="plan-badges">${planBadgesHtml(plan)}</div>` : ''}
         ${total ? `<div class="bar"><i class="${att > total ? 'over' : att / total > 0.85 ? 'warn' : ''}" style="width:${pct}%"></i></div>` : ''}
         <div class="row-sub" style="margin-top:4px">
-          ${total ? `جلسات: ${att} من ${total} · متبقى ${remainingSessions(c)}` : 'بدون تحديد جلسات'}
+          ${total ? `${T("جلسات")}: ${att} ${T("من")} ${total} · ${T("متبقى")} ${remainingSessions(c)}` : T('بدون تحديد جلسات')}
         </div>
         ${canSeeMoney ? `<div class="row-money">
-            ${c.total ? `إجمالي ${money(c.total)} · <span class="paid">مدفوع ${money(c.paid)}</span>` : ''}
-            ${due > 0 ? ` · <span class="due">متبقى ${money(due)}</span>` : ''}
+            ${c.total ? `${T("إجمالي")} ${money(c.total)} · <span class="paid">${T("مدفوع")} ${money(c.paid)}</span>` : ''}
+            ${due > 0 ? ` · <span class="due">${T("متبقى")} ${money(due)}</span>` : ''}
           </div>` : ''}
       </div>
       <span style="color:var(--muted)">‹</span>
@@ -941,7 +941,7 @@ function clientCardHtml(c) {
 /* ---------------------------------------------------------- client detail */
 function clientHtml() {
   const c = clients().find((x) => x.id === S.params.id);
-  if (!c) return `<div class="empty"><div class="big">😕</div>العميل غير موجود</div>`;
+  if (!c) return `<div class="empty"><div class="big">😕</div>${T("العميل غير موجود")}</div>`;
   if (S.me.role === 'reception') return receptionAttendanceHtml(c);
 
   const att = attendedOf(c);
@@ -952,92 +952,92 @@ function clientHtml() {
   const showMoney = S.me.role === 'manager' || S.me.role === 'coach';
 
   return `
-    <button class="btn ghost sm" data-act="nav" data-view="clients" style="margin-bottom:12px">› رجوع للعملاء</button>
+    <button class="btn ghost sm" data-act="nav" data-view="clients" style="margin-bottom:12px">› ${T("رجوع للعملاء")}</button>
 
     <div class="detail-head">
       <div class="dh-name">${esc(c.name)}</div>
-      <div class="dh-sub">${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}</div>
+      <div class="dh-sub">${esc(captainName(c.captainId))} · ${T("كود")} ${esc(c.code || '—')}</div>
       <div class="dh-tags">
-        ${c.subStart ? `<span class="badge">اشترك ${dateValue(fmtShort(c.subStart))}</span>` : ''}
-        ${c.subEnd ? `<span class="badge">ينتهي ${dateValue(fmtShort(c.subEnd))}</span>` : ''}
-        ${isExpired(c) ? '<span class="badge" style="background:#fecaca;color:#b91c1c">منتهي الصلاحية</span>' : ''}
-        ${c.active === false ? '<span class="badge" style="background:#e2e8f0;color:#475569">ملغي</span>' : ''}
+        ${c.subStart ? `<span class="badge">${T("اشترك")} ${dateValue(fmtShort(c.subStart))}</span>` : ''}
+        ${c.subEnd ? `<span class="badge">${T("ينتهي")} ${dateValue(fmtShort(c.subEnd))}</span>` : ''}
+        ${isExpired(c) ? T('<span class="badge" style="background:#fecaca;color:#b91c1c">منتهي الصلاحية</span>') : ''}
+        ${c.active === false ? T('<span class="badge" style="background:#e2e8f0;color:#475569">ملغي</span>') : ''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <button class="btn xs outline" data-act="open-client-qr" data-id="${c.id}">باركود العميل</button>
-        <button class="btn xs outline" data-act="send-client" data-id="${c.id}">إرسال النظام وجلسات البرايفت</button>
+        <button class="btn xs outline" data-act="open-client-qr" data-id="${c.id}">${T("باركود العميل")}</button>
+        <button class="btn xs outline" data-act="send-client" data-id="${c.id}">${T("إرسال النظام وجلسات البرايفت")}</button>
       </div>
     </div>
 
     <div class="stats">
-      <div class="stat"><div class="n">${att}</div><div class="l">حضر من ${total || '—'}</div></div>
-      <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">جلسات متبقية</div></div>
-      <div class="stat ${showMoney && due > 0 ? 'red' : ''}"><div class="n">${showMoney ? (due > 0 ? money(due) : '0') : '—'}</div><div class="l">${showMoney ? 'متبقى مبلغ' : 'المبلغ للإدارة'}</div></div>
+      <div class="stat"><div class="n">${att}</div><div class="l">${T("حضر من")} ${total || '—'}</div></div>
+      <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">${T("جلسات متبقية")}</div></div>
+      <div class="stat ${showMoney && due > 0 ? 'red' : ''}"><div class="n">${showMoney ? (due > 0 ? money(due) : '0') : '—'}</div><div class="l">${showMoney ? T('متبقى مبلغ') : T('المبلغ للإدارة')}</div></div>
     </div>
 
     ${clientPlanHtml(c)}
 
     <div class="card">
-      <div class="card-title">الاشتراك والجلسات <span class="spacer"></span>
-        ${canEditInfo ? `<button class="btn xs outline" data-act="edit-client" data-id="${c.id}">تعديل</button>` : ''}
+      <div class="card-title">${T("الاشتراك والجلسات")} <span class="spacer"></span>
+        ${canEditInfo ? `<button class="btn xs outline" data-act="edit-client" data-id="${c.id}">${T("تعديل")}</button>` : ''}
       </div>
-      <div class="kv"><span class="k">تاريخ الاشتراك</span><span class="v">${dateValue(fmtDate(c.subStart))}</span></div>
-      <div class="kv"><span class="k">تاريخ الانتهاء</span><span class="v">${dateValue(fmtDate(c.subEnd))}</span></div>
-      <div class="kv"><span class="k">رقم الهاتف</span><span class="v" dir="ltr">${c.phone ? esc(c.phone) : 'غير مسجل'}</span></div>
-      <div class="kv"><span class="k">عدد الجلسات</span><span class="v">${total || '—'}</span></div>
-      ${S.me.role === 'manager' ? `<div class="kv"><span class="k">حضور الكابتن</span><span class="v">${coachCount(c)}</span></div>
-      <div class="kv"><span class="k">حضور الريسيبشن</span><span class="v">${recCount(c)}</span></div>` : ''}
-      <div class="kv"><span class="k">حضور (احسب جهة)</span><span class="v">${att}</span></div>
-      ${S.me.role === 'manager' && c.attLegacy ? `<div class="kv"><span class="k">المسجل بالشيت القديم</span><span class="v">${c.attLegacy}</span></div>` : ''}
+      <div class="kv"><span class="k">${T("تاريخ الاشتراك")}</span><span class="v">${dateValue(fmtDate(c.subStart))}</span></div>
+      <div class="kv"><span class="k">${T("تاريخ الانتهاء")}</span><span class="v">${dateValue(fmtDate(c.subEnd))}</span></div>
+      <div class="kv"><span class="k">${T("رقم الهاتف")}</span><span class="v" dir="ltr">${c.phone ? esc(c.phone) : T('غير مسجل')}</span></div>
+      <div class="kv"><span class="k">${T("عدد الجلسات")}</span><span class="v">${total || '—'}</span></div>
+      ${S.me.role === 'manager' ? `<div class="kv"><span class="k">${T("حضور الكابتن")}</span><span class="v">${coachCount(c)}</span></div>
+      <div class="kv"><span class="k">${T("حضور الريسيبشن")}</span><span class="v">${recCount(c)}</span></div>` : ''}
+      <div class="kv"><span class="k">${T("حضور (احسب جهة")})</span><span class="v">${att}</span></div>
+      ${S.me.role === 'manager' && c.attLegacy ? `<div class="kv"><span class="k">${T("المسجل بالشيت القديم")}</span><span class="v">${c.attLegacy}</span></div>` : ''}
     </div>
 
     ${canEditMoney ? `
     <div class="card">
-      <div class="card-title">المبالغ <span class="spacer"></span>
-        <button class="btn xs outline" data-act="edit-money" data-id="${c.id}">تعديل</button>
+      <div class="card-title">${T("المبالغ")} <span class="spacer"></span>
+        <button class="btn xs outline" data-act="edit-money" data-id="${c.id}">${T("تعديل")}</button>
       </div>
-      <div class="kv"><span class="k">إجمالي المبلغ</span><span class="v">${money(c.total)}</span></div>
-      <div class="kv"><span class="k">المدفوع</span><span class="v ok">${money(c.paid)}</span></div>
-      <div class="kv"><span class="k">المتبقي</span><span class="v ${due > 0 ? 'due' : ''}">${money(due)}</span></div>
+      <div class="kv"><span class="k">${T("إجمالي المبلغ")}</span><span class="v">${money(c.total)}</span></div>
+      <div class="kv"><span class="k">${T("المدفوع")}</span><span class="v ok">${money(c.paid)}</span></div>
+      <div class="kv"><span class="k">${T("المتبقي")}</span><span class="v ${due > 0 ? 'due' : ''}">${money(due)}</span></div>
     </div>` : ''}
 
     <div class="card">
-      <div class="card-title">الحضور
+      <div class="card-title">${T("الحضور")}
         <span class="spacer"></span>
         ${S.me.role === 'manager' ? `
           <div class="seg ${S.side === 'coach' ? 'coach' : 'rec'}" style="transform:scale(.9);transform-origin:right center">
-            <button data-act="side" data-side="coach" class="${S.side === 'coach' ? 'active' : ''}">كابتن</button>
-            <button data-act="side" data-side="reception" class="${S.side === 'reception' ? 'active' : ''}">ريسيبشن</button>
-          </div>` : `<span class="badge ${mySide() === 'coach' ? 'blue' : 'green'}">${mySide() === 'coach' ? 'الكابتن' : 'الريسيبشن'}</span>`}
+            <button data-act="side" data-side="coach" class="${S.side === 'coach' ? 'active' : ''}">${T("كابتن")}</button>
+            <button data-act="side" data-side="reception" class="${S.side === 'reception' ? 'active' : ''}">${T("ريسيبشن")}</button>
+          </div>` : `<span class="badge ${mySide() === 'coach' ? 'blue' : 'green'}">${mySide() === 'coach' ? T('الكابتن') : T('الريسيبشن')}</span>`}
       </div>
-      ${S.me.role === 'manager' ? `<div class="note" style="margin-bottom:10px">اضغط على أي يوم لتسجيله للجهة المحددة (${S.side === 'coach' ? 'الكابتن' : 'الريسيبشن'})</div>` : ''}
+      ${S.me.role === 'manager' ? `<div class="note" style="margin-bottom:10px">${T("اضغط على أي يوم لتسجيله للجهة المحددة")} (${S.side === 'coach' ? T('الكابتن') : T('الريسيبشن')})</div>` : ''}
       ${calendarHtml(c)}
       <div class="legend">
-        <span><i style="background:var(--coach)"></i> الكابتن</span>
-        <span><i style="background:var(--rec)"></i> الريسيبشن</span>
-        <span><i style="background:var(--brand-2)"></i> الطرفان</span>
+        <span><i style="background:var(--coach)"></i> ${T("الكابتن")}</span>
+        <span><i style="background:var(--rec)"></i> ${T("الريسيبشن")}</span>
+        <span><i style="background:var(--brand-2)"></i> ${T("الطرفان")}</span>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title">إضافة حضور يدوي</div>
+      <div class="card-title">${T("إضافة حضور يدوي")}</div>
       <div class="row-actions">
         <input type="date" class="chip-select" id="attDate" value="${S.date}">
-        <button class="btn sm" data-act="add-att" data-id="${c.id}">تسجيل حضور</button>
+        <button class="btn sm" data-act="add-att" data-id="${c.id}">${T("تسجيل حضور")}</button>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title">سجل التواريخ</div>
+      <div class="card-title">${T("سجل التواريخ")}</div>
       ${attendanceChipsHtml(c)}
     </div>
 
-    ${c.notes ? `<div class="card"><div class="card-title">ملاحظات</div><div class="note">${esc(c.notes)}</div></div>` : ''}
+    ${c.notes ? `<div class="card"><div class="card-title">${T("ملاحظات")}</div><div class="note">${esc(c.notes)}</div></div>` : ''}
 
     ${S.me.role === 'manager' ? `
     <div class="row-actions" style="margin-top:6px">
-      <button class="btn sm outline" data-act="edit-client" data-id="${c.id}">تعديل بيانات العميل</button>
-      <button class="btn sm danger" data-act="del-client" data-id="${c.id}">حذف</button>
+      <button class="btn sm outline" data-act="edit-client" data-id="${c.id}">${T("تعديل بيانات العميل")}</button>
+      <button class="btn sm danger" data-act="del-client" data-id="${c.id}">${T("حذف")}</button>
     </div>` : ''}`;
 }
 
@@ -1045,37 +1045,37 @@ function receptionAttendanceHtml(c) {
   const att = attendedOf(c);
   const total = c.sessions || 0;
   return `
-    <button class="btn ghost sm" data-act="nav" data-view="home" style="margin-bottom:12px">› رجوع للحضور</button>
+    <button class="btn ghost sm" data-act="nav" data-view="home" style="margin-bottom:12px">› ${T("رجوع للحضور")}</button>
 
     <div class="detail-head">
       <div class="dh-name">${esc(c.name)}</div>
-      <div class="dh-sub">${esc(captainName(c.captainId))} · كود ${esc(c.code || '—')}</div>
+      <div class="dh-sub">${esc(captainName(c.captainId))} · ${T("كود")} ${esc(c.code || '—')}</div>
     </div>
 
     <div class="stats">
-      <div class="stat"><div class="n">${att}</div><div class="l">حضر من ${total || '—'}</div></div>
-      <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">جلسات متبقية</div></div>
+      <div class="stat"><div class="n">${att}</div><div class="l">${T("حضر من")} ${total || '—'}</div></div>
+      <div class="stat blue"><div class="n">${remainingSessions(c)}</div><div class="l">${T("جلسات متبقية")}</div></div>
     </div>
 
     <div class="card">
-      <div class="card-title">الحضور <span class="spacer"></span><span class="badge green">الريسيبشن</span></div>
-      <div class="note" style="margin-bottom:10px">اضغط على أي يوم لتسجيله أو إلغائه.</div>
+      <div class="card-title">${T("الحضور")} <span class="spacer"></span><span class="badge green">${T("الريسيبشن")}</span></div>
+      <div class="note" style="margin-bottom:10px">${T("اضغط على أي يوم لتسجيله أو إلغائه")}.</div>
       ${calendarHtml(c)}
       <div class="legend">
-        <span><i style="background:var(--rec)"></i> الريسيبشن</span>
+        <span><i style="background:var(--rec)"></i> ${T("الريسيبشن")}</span>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title">إضافة حضور يدوي</div>
+      <div class="card-title">${T("إضافة حضور يدوي")}</div>
       <div class="row-actions">
         <input type="date" class="chip-select" id="attDate" value="${S.date}">
-        <button class="btn sm" data-act="add-att" data-id="${c.id}">تسجيل حضور</button>
+        <button class="btn sm" data-act="add-att" data-id="${c.id}">${T("تسجيل حضور")}</button>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title">سجل التواريخ</div>
+      <div class="card-title">${T("سجل التواريخ")}</div>
       ${attendanceChipsHtml(c)}
     </div>`;
 }
@@ -1086,7 +1086,7 @@ function attendanceChipsHtml(c) {
     ? (c.attCoach || []).map((d) => ({ d, s: 'c' })).concat((c.attRec || []).map((d) => ({ d, s: 'r' })))
     : datesOf(c).map((d) => ({ d, s: mySide() === 'coach' ? 'c' : 'r' }));
 
-  if (!src.length) return `<div class="note">لا توجد تواريخ حضور مسجلة بعد.</div>`;
+  if (!src.length) return `<div class="note">${T("لا توجد تواريخ حضور مسجلة بعد")}.</div>`;
 
   src.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
   src.forEach((x) => {
@@ -1100,7 +1100,7 @@ function attendanceChipsHtml(c) {
       ${groups[k].map((x) => `
         <span class="chip ${x.s === 'c' ? 'c' : 'r'}">
           ${dateValue(fmtDayMonth(x.d))}
-          <button data-act="del-att" data-id="${c.id}" data-date="${x.d}" data-side="${x.s === 'c' ? 'coach' : 'reception'}" title="حذف">×</button>
+          <button data-act="del-att" data-id="${c.id}" data-date="${x.d}" data-side="${x.s === 'c' ? 'coach' : 'reception'}" title="${T("حذف")}">×</button>
         </span>`).join('')}
     </div>`).join('');
 }
@@ -1119,7 +1119,7 @@ function calendarHtml(c) {
   const showCoach = S.me.role === 'manager' || S.me.role === 'coach';
   const showRec = S.me.role === 'manager' || S.me.role === 'reception';
 
-  const dow = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+  const dow = [T('السبت'), T('الأحد'), T('الاثنين'), T('الثلاثاء'), T('الأربعاء'), T('الخميس'), T('الجمعة')]
     .map((d) => `<div class="dow">${d}</div>`).join('');
 
   let cells = '';
@@ -1161,9 +1161,9 @@ function compareRows() {
     const bSet = new Set(b);
     const missRec = a.filter((d) => !bSet.has(d));
     const missCoach = b.filter((d) => !aSet.has(d));
-    const status = missRec.length && missCoach.length ? 'اختلاف'
-      : missRec.length ? 'ريسيبشن مقصّر'
-      : missCoach.length ? 'كابتن مقصّر' : 'متطابق';
+    const status = missRec.length && missCoach.length ? T('اختلاف')
+      : missRec.length ? T('ريسيبشن مقصّر')
+      : missCoach.length ? T('كابتن مقصّر') : T('متطابق');
     return { c, a, b, missRec, missCoach, status };
   });
 }
@@ -1180,25 +1180,25 @@ function compareHtml() {
   const totRec = rows.reduce((s, r) => s + r.b.length, 0);
   const missRec = rows.reduce((s, r) => s + r.missRec.length, 0);
   const missCoach = rows.reduce((s, r) => s + r.missCoach.length, 0);
-  const diffClients = rows.filter((r) => r.status !== 'متطابق').length;
+  const diffClients = rows.filter((r) => r.status !== T('متطابق')).length;
 
-  let verdict = 'الجهتان متطابقتان ✔';
+  let verdict = T('الجهتان متطابقتان ✔');
   let verdictCls = 'green';
-  if (missRec > missCoach) { verdict = 'التقصير أكبر عند الريسيبشن (' + missRec + ' يوم)'; verdictCls = 'red'; }
-  else if (missCoach > missRec) { verdict = 'التقصير أكبر عند الكباتن (' + missCoach + ' يوم)'; verdictCls = 'blue'; }
-  else if (missRec > 0) { verdict = 'التقصير متساوٍ بين الجهتين (' + missRec + ' يوم)'; verdictCls = 'amber'; }
+  if (missRec > missCoach) { verdict = T('التقصير أكبر عند الريسيبشن (') + missRec + T(' يوم)'); verdictCls = 'red'; }
+  else if (missCoach > missRec) { verdict = T('التقصير أكبر عند الكباتن (') + missCoach + T(' يوم)'); verdictCls = 'blue'; }
+  else if (missRec > 0) { verdict = T('التقصير متساوٍ بين الجهتين (') + missRec + T(' يوم)'); verdictCls = 'amber'; }
 
-  const capOptions = ['<option value="all">كل الكباتن</option>']
+  const capOptions = [T('<option value="all">كل الكباتن</option>')]
     .concat(captains().map((c) => `<option value="${c.id}" ${S.cmpCap === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
     .join('');
 
   const statusBadge = (s) => {
-    const cls = s === 'متطابق' ? 'green' : s === 'ريسيبشن مقصّر' ? 'red' : s === 'كابتن مقصّر' ? 'blue' : 'amber';
+    const cls = s === T('متطابق') ? 'green' : s === T('ريسيبشن مقصّر') ? 'red' : s === T('كابتن مقصّر') ? 'blue' : 'amber';
     return `<span class="badge ${cls}">${s}</span>`;
   };
 
   const tableRows = rows.map((r) => `
-    <tr class="${r.status !== 'متطابق' ? 'bad' : ''}">
+    <tr class="${r.status !== T('متطابق') ? 'bad' : ''}">
       <td class="name">${esc(r.c.name)}</td>
       <td>${esc(captainName(r.c.captainId))}</td>
       <td class="num" style="color:var(--coach)">${r.a.length}</td>
@@ -1213,34 +1213,34 @@ function compareHtml() {
       <div class="top"><span class="nm">${esc(r.c.name)}</span>${statusBadge(r.status)}</div>
       <div class="row-sub">${esc(captainName(r.c.captainId))}</div>
       <div class="counts">
-        <div><div class="n" style="color:var(--coach)">${r.a.length}</div><div class="l">كابتن</div></div>
-        <div><div class="n" style="color:var(--rec)">${r.b.length}</div><div class="l">ريسيبشن</div></div>
-        <div><div class="n">${r.c.sessions || '—'}</div><div class="l">الجلسات</div></div>
+        <div><div class="n" style="color:var(--coach)">${r.a.length}</div><div class="l">${T("كابتن")}</div></div>
+        <div><div class="n" style="color:var(--rec)">${r.b.length}</div><div class="l">${T("ريسيبشن")}</div></div>
+        <div><div class="n">${r.c.sessions || '—'}</div><div class="l">${T("الجلسات")}</div></div>
       </div>
       ${r.missRec.length || r.missCoach.length ? `<div class="miss">
-        ${r.missRec.length ? `<div class="m-row"><span class="tag" style="color:var(--danger)">ناقص عند الريسيبشن:</span><span>${r.missRec.map((date) => dateValue(fmtDayMonth(date))).join('، ')}</span></div>` : ''}
-        ${r.missCoach.length ? `<div class="m-row"><span class="tag" style="color:var(--coach)">ناقص عند الكابتن:</span><span>${r.missCoach.map((date) => dateValue(fmtDayMonth(date))).join('، ')}</span></div>` : ''}
+        ${r.missRec.length ? `<div class="m-row"><span class="tag" style="color:var(--danger)">${T("ناقص عند الريسيبشن")}:</span><span>${r.missRec.map((date) => dateValue(fmtDayMonth(date))).join(T('، '))}</span></div>` : ''}
+        ${r.missCoach.length ? `<div class="m-row"><span class="tag" style="color:var(--coach)">${T("ناقص عند الكابتن")}:</span><span>${r.missCoach.map((date) => dateValue(fmtDayMonth(date))).join(T('، '))}</span></div>` : ''}
       </div>` : ''}
     </div>`).join('');
 
   return `
     <div class="card" style="background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#fff">
-      <div style="font-size:17px;font-weight:800">⚖ تقرير المقارنة بين الجهتين</div>
-      <div style="opacity:.9;font-size:13px;margin-top:4px">من ${dateValue(fmtShort(S.cmpFrom))} إلى ${dateValue(fmtShort(S.cmpTo))}</div>
+      <div style="font-size:17px;font-weight:800">⚖ ${T("تقرير المقارنة بين الجهتين")}</div>
+      <div style="opacity:.9;font-size:13px;margin-top:4px">${T("من")} ${dateValue(fmtShort(S.cmpFrom))} ${T("إلى")} ${dateValue(fmtShort(S.cmpTo))}</div>
     </div>
 
     <div class="stats" style="grid-template-columns:1fr 1fr">
-      <div class="stat blue"><div class="n">${totCoach}</div><div class="l">أيام تسجيل الكباتن</div></div>
-      <div class="stat green"><div class="n">${totRec}</div><div class="l">أيام تسجيل الريسيبشن</div></div>
+      <div class="stat blue"><div class="n">${totCoach}</div><div class="l">${T("أيام تسجيل الكباتن")}</div></div>
+      <div class="stat green"><div class="n">${totRec}</div><div class="l">${T("أيام تسجيل الريسيبشن")}</div></div>
     </div>
     <div class="stats" style="grid-template-columns:1fr 1fr">
-      <div class="stat red"><div class="n">${missRec}</div><div class="l">أيام ناقصة عند الريسيبشن</div></div>
-      <div class="stat blue"><div class="n">${missCoach}</div><div class="l">أيام ناقصة عند الكباتن</div></div>
+      <div class="stat red"><div class="n">${missRec}</div><div class="l">${T("أيام ناقصة عند الريسيبشن")}</div></div>
+      <div class="stat blue"><div class="n">${missCoach}</div><div class="l">${T("أيام ناقصة عند الكباتن")}</div></div>
     </div>
 
     <div class="card">
-      <div class="kv"><span class="k">الطرف الأكبر نقصًا</span><span class="v" style="color:${verdictCls === 'red' ? 'var(--danger)' : verdictCls === 'blue' ? 'var(--coach)' : 'var(--ok)'}">${verdict}</span></div>
-      <div class="kv"><span class="k">عدد العملاء المختلفين</span><span class="v">${diffClients} من ${rows.length}</span></div>
+      <div class="kv"><span class="k">${T("الطرف الأكبر نقصًا")}</span><span class="v" style="color:${verdictCls === 'red' ? 'var(--danger)' : verdictCls === 'blue' ? 'var(--coach)' : 'var(--ok)'}">${verdict}</span></div>
+      <div class="kv"><span class="k">${T("عدد العملاء المختلفين")}</span><span class="v">${diffClients} ${T("من")} ${rows.length}</span></div>
     </div>
 
     <div class="toolbar">
@@ -1248,35 +1248,35 @@ function compareHtml() {
       <input type="date" class="chip-select" id="cmpTo" value="${S.cmpTo}">
       <select class="chip-select" id="cmpCap">${capOptions}</select>
       <select class="chip-select" id="cmpStatus">
-        ${['all', 'متطابق', 'ريسيبشن مقصّر', 'كابتن مقصّر', 'اختلاف'].map((s) =>
-    `<option value="${s}" ${S.cmpStatus === s ? 'selected' : ''}>${s === 'all' ? 'كل الحالات' : s}</option>`).join('')}
+        ${['all', T('متطابق'), T('ريسيبشن مقصّر'), T('كابتن مقصّر'), T('اختلاف')].map((s) =>
+    `<option value="${s}" ${S.cmpStatus === s ? 'selected' : ''}>${s === 'all' ? T('كل الحالات') : s}</option>`).join('')}
       </select>
-      <button class="btn sm outline" data-act="export-compare">⬇ تصدير CSV</button>
+      <button class="btn sm outline" data-act="export-compare">⬇ ${T("تصدير")} CSV</button>
     </div>
 
     <div class="table-wrap desk card" style="padding:6px">
       <table class="cmp">
         <thead><tr>
-          <th>العميل</th><th>الكابتن</th><th>كابتن</th><th>ريسيبشن</th>
-          <th>ناقص ريسيبشن</th><th>ناقص كابتن</th><th>الحالة</th>
+          <th>${T("العميل")}</th><th>${T("الكابتن")}</th><th>${T("كابتن")}</th><th>${T("ريسيبشن")}</th>
+          <th>${T("ناقص ريسيبشن")}</th><th>${T("ناقص كابتن")}</th><th>${T("الحالة")}</th>
         </tr></thead>
         <tbody>${tableRows}</tbody>
       </table>
     </div>
 
     <div class="cmp-cards">${cards}</div>
-    ${!rows.length ? `<div class="empty"><div class="big">⚖</div>لا توجد نتائج في هذه الفترة</div>` : ''}`;
+    ${!rows.length ? `<div class="empty"><div class="big">⚖</div>${T("لا توجد نتائج في هذه الفترة")}</div>` : ''}`;
 }
 
 function floorTimeLabel(value) {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value || '');
   if (!match) return '';
   const hour = Number(match[1]);
-  return (hour % 12 || 12) + ':' + match[2] + (hour < 12 ? ' صباحًا' : ' مساءً');
+  return (hour % 12 || 12) + ':' + match[2] + (hour < 12 ? T(' صباحًا') : T(' مساءً'));
 }
 
 function floorTimeOptions(value) {
-  let options = '<option value="">اختر الوقت</option>';
+  let options = T('<option value="">اختر الوقت</option>');
   for (let minutes = 0; minutes < 1440; minutes += 30) {
     const time = pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60);
     options += `<option value="${time}" ${value === time ? 'selected' : ''}>${floorTimeLabel(time)}</option>`;
@@ -1301,14 +1301,14 @@ function captureFloorForm() {
 function compressFloorPhoto(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذرت قراءة الصورة من الجهاز'));
+    reader.onerror = () => reject(new Error(T('تعذرت قراءة الصورة من الجهاز')));
     reader.onload = () => {
       const image = new Image();
-      image.onerror = () => reject(new Error('تعذر فتح الصورة المختارة'));
+      image.onerror = () => reject(new Error(T('تعذر فتح الصورة المختارة')));
       image.onload = () => {
         const canvas = document.createElement('canvas');
         const context = canvas.getContext('2d');
-        if (!context) { reject(new Error('تعذر تجهيز الصورة في هذا المتصفح')); return; }
+        if (!context) { reject(new Error(T('تعذر تجهيز الصورة في هذا المتصفح'))); return; }
         try {
           for (const [maxSide, quality] of [[1280, 0.74], [1024, 0.64], [800, 0.54]]) {
             const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
@@ -1318,9 +1318,9 @@ function compressFloorPhoto(file) {
             const photo = canvas.toDataURL('image/jpeg', quality);
             if (photo.length <= 850000) { resolve(photo); return; }
           }
-          reject(new Error('تعذر ضغط الصورة إلى الحجم المطلوب؛ اختر صورة أصغر'));
+          reject(new Error(T('تعذر ضغط الصورة إلى الحجم المطلوب؛ اختر صورة أصغر')));
         } catch (error) {
-          reject(new Error('تعذر ضغط الصورة؛ جرّب صورة أخرى'));
+          reject(new Error(T('تعذر ضغط الصورة؛ جرّب صورة أخرى')));
         }
       };
       image.src = String(reader.result);
@@ -1332,14 +1332,14 @@ function compressFloorPhoto(file) {
 function compressMealPhoto(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذرت قراءة الصورة من الجهاز'));
+    reader.onerror = () => reject(new Error(T('تعذرت قراءة الصورة من الجهاز')));
     reader.onload = () => {
       const image = new Image();
-      image.onerror = () => reject(new Error('تعذر فتح الصورة المختارة'));
+      image.onerror = () => reject(new Error(T('تعذر فتح الصورة المختارة')));
       image.onload = () => {
         const canvas = document.createElement('canvas');
         const context = canvas.getContext('2d');
-        if (!context) { reject(new Error('تعذر تجهيز الصورة في هذا المتصفح')); return; }
+        if (!context) { reject(new Error(T('تعذر تجهيز الصورة في هذا المتصفح'))); return; }
         try {
           for (const [maxSide, quality] of [[520, 0.68], [440, 0.58], [360, 0.5], [300, 0.45], [260, 0.4]]) {
             const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
@@ -1349,9 +1349,9 @@ function compressMealPhoto(file) {
             const photo = canvas.toDataURL('image/jpeg', quality);
             if (photo.length <= 75000) { resolve(photo); return; }
           }
-          reject(new Error('حجم الصورة كبير جدًا؛ اختر صورة أصغر'));
+          reject(new Error(T('حجم الصورة كبير جدًا؛ اختر صورة أصغر')));
         } catch (error) {
-          reject(new Error('تعذر ضغط الصورة؛ جرّب صورة أخرى'));
+          reject(new Error(T('تعذر ضغط الصورة؛ جرّب صورة أخرى')));
         }
       };
       image.src = String(reader.result);
@@ -1366,7 +1366,7 @@ function selectFloorFormReport() {
   const date = form.querySelector('#floorDate').value;
   const shiftStart = form.querySelector('#floorShiftStart').value;
   const shiftEnd = form.querySelector('#floorShiftEnd').value;
-  if (S.floorDirty && !confirm('لديك تغييرات غير محفوظة. هل تريد تجاهلها واختيار شيفت آخر؟')) {
+  if (S.floorDirty && !confirm(T('لديك تغييرات غير محفوظة. هل تريد تجاهلها واختيار شيفت آخر؟'))) {
     render();
     return;
   }
@@ -1383,13 +1383,24 @@ function selectFloorFormReport() {
 }
 
 function localDateTime(value) {
-  if (!value) return 'لا يوجد تسجيل';
+  if (!value) return T('لا يوجد تسجيل');
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
   const isoDate = date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
   const hour = date.getHours();
   return dateValue(fmtShort(isoDate)) + ' · ' + (hour % 12 || 12) + ':' + pad(date.getMinutes()) +
-    (hour < 12 ? ' صباحًا' : ' مساءً');
+    (hour < 12 ? T(' صباحًا') : T(' مساءً'));
+}
+
+/* translate a server label that may be composed with ' · ' separators */
+function tLabel(value) {
+  return String(value || '').split(' · ').map((part) => T(part)).join(' · ');
+}
+
+function discountDaysLabel(d) {
+  const opt = DISCOUNT_DAY_OPTIONS.find((item) => String(item.days) === String(d && d.days));
+  if (opt) return opt.label;
+  return T((d && d.daysLabel) || '');
 }
 
 function floorPhotoHtml(photo, alt) {
@@ -1409,19 +1420,19 @@ function floorReportCardHtml(report) {
       <div class="floor-report-head">
         <div>
           <strong>${esc(report.captainName || captainName(report.captainId))}</strong>
-          <div class="muted small">${dateValue(fmtDate(report.date))} · الشيفت من ${floorTimeLabel(report.shiftStart)} إلى ${floorTimeLabel(report.shiftEnd)}</div>
+          <div class="muted small">${dateValue(fmtDate(report.date))} · ${T("الشيفت من")} ${floorTimeLabel(report.shiftStart)} ${T("إلى")} ${floorTimeLabel(report.shiftEnd)}</div>
         </div>
-        <span class="badge">${report.items ? report.items.length : 0} / ${Math.max(FLOOR_TASKS.length, report.items ? report.items.length : 0)} مهام</span>
+        <span class="badge">${report.items ? report.items.length : 0} / ${Math.max(FLOOR_TASKS.length, report.items ? report.items.length : 0)} ${T("مهام")}</span>
       </div>
       <div class="floor-counts">
-        <span class="badge green">سليم: ${counts.good}</span>
-        <span class="badge amber">نظافة: ${counts.cleaning}</span>
-        <span class="badge red">صيانة: ${counts.maintenance}</span>
+        <span class="badge green">${T("سليم")}: ${counts.good}</span>
+        <span class="badge amber">${T("نظافة")}: ${counts.cleaning}</span>
+        <span class="badge red">${T("صيانة")}: ${counts.maintenance}</span>
       </div>
-      ${issues ? `<details class="floor-issues"><summary>عرض الملاحظات (${counts.cleaning + counts.maintenance})</summary><ul>${issues}</ul></details>` :
-        '<div class="muted small" style="margin-top:10px">جميع البنود سليمة ولا توجد ملاحظات.</div>'}
-      ${floorPhotoHtml(report.photo, 'صورة مرفقة بتقرير ' + (report.captainName || 'الكابتن'))}
-      <div class="muted small" style="margin-top:8px">آخر حفظ: ${localDateTime(report.updatedAt)}</div>
+      ${issues ? `<details class="floor-issues"><summary>${T("عرض الملاحظات")} (${counts.cleaning + counts.maintenance})</summary><ul>${issues}</ul></details>` :
+        T('<div class="muted small" style="margin-top:10px">جميع البنود سليمة ولا توجد ملاحظات.</div>')}
+      ${floorPhotoHtml(report.photo, T('صورة مرفقة بتقرير ') + (report.captainName || T('الكابتن')))}
+      <div class="muted small" style="margin-top:8px">${T("آخر حفظ")}: ${localDateTime(report.updatedAt)}</div>
     </article>`;
 }
 
@@ -1438,31 +1449,31 @@ function floorCoachHtml() {
       <div class="floor-task">
         <div class="floor-task-name"><span>${index + 1}</span><b>${task}</b></div>
         <div class="floor-status-options">${options}</div>
-        <textarea data-floor-note="${index}" rows="1" maxlength="300" placeholder="ملاحظة أو وصف المشكلة">${esc(item.note)}</textarea>
+        <textarea data-floor-note="${index}" rows="1" maxlength="300" placeholder="${T("ملاحظة أو وصف المشكلة")}">${esc(item.note)}</textarea>
       </div>`;
   }).join('');
   return `
     <div class="card floor-panel">
-      <div class="card-title">قائمة فحص الفلور اليومية</div>
-      <div class="note" style="margin-bottom:13px">سجّل حالة المعدات والنظافة والصيانة لكل بند. التقرير خاص بحسابك ويظهر للإدارة فقط.</div>
+      <div class="card-title">${T("قائمة فحص الفلور اليومية")}</div>
+      <div class="note" style="margin-bottom:13px">${T("سجّل حالة المعدات والنظافة والصيانة لكل بند. التقرير خاص بحسابك ويظهر للإدارة فقط")}.</div>
       ${S.floorError ? `<div class="badge red" style="margin-bottom:12px">${esc(S.floorError)}</div>` : ''}
       <form id="floorReportForm">
         <div class="grid2 floor-fields">
-          <div class="field"><label for="floorDate">التاريخ</label><input id="floorDate" type="date" value="${esc(form.date)}" required></div>
-          <div class="field"><label for="floorShiftStart">بداية الشيفت</label><select id="floorShiftStart" required>${floorTimeOptions(form.shiftStart)}</select></div>
-          <div class="field"><label for="floorShiftEnd">نهاية الشيفت</label><select id="floorShiftEnd" required>${floorTimeOptions(form.shiftEnd)}</select></div>
+          <div class="field"><label for="floorDate">${T("التاريخ")}</label><input id="floorDate" type="date" value="${esc(form.date)}" required></div>
+          <div class="field"><label for="floorShiftStart">${T("بداية الشيفت")}</label><select id="floorShiftStart" required>${floorTimeOptions(form.shiftStart)}</select></div>
+          <div class="field"><label for="floorShiftEnd">${T("نهاية الشيفت")}</label><select id="floorShiftEnd" required>${floorTimeOptions(form.shiftEnd)}</select></div>
         </div>
         <div class="floor-task-list">${rows}</div>
         <div class="field floor-camera">
-          <label for="floorPhoto">صورة توثيق للتقرير (اختياري)</label>
+          <label for="floorPhoto">${T("صورة توثيق للتقرير (اختياري")})</label>
           <input id="floorPhoto" type="file" accept="image/*" capture="environment">
-          <div class="hint">على الهاتف يمكنك التقاط صورة بالكاميرا الخلفية. سيتم ضغط الصورة قبل إرسالها.</div>
-          ${form.photo ? `<div class="floor-photo-preview"><img src="${form.photo}" alt="معاينة صورة التقرير"><button type="button" class="btn xs danger" data-act="floor-remove-photo">إزالة الصورة</button></div>` : ''}
+          <div class="hint">${T("على الهاتف يمكنك التقاط صورة بالكاميرا الخلفية. سيتم ضغط الصورة قبل إرسالها")}.</div>
+          ${form.photo ? `<div class="floor-photo-preview"><img src="${form.photo}" alt="${T("معاينة صورة التقرير")}"><button type="button" class="btn xs danger" data-act="floor-remove-photo">${T("إزالة الصورة")}</button></div>` : ''}
         </div>
-        <button id="floorSaveButton" class="btn" type="submit" ${S.floorLoading ? 'disabled' : ''}>حفظ تقرير الشيفت</button>
+        <button id="floorSaveButton" class="btn" type="submit" ${S.floorLoading ? 'disabled' : ''}>${T("حفظ تقرير الشيفت")}</button>
       </form>
-      ${S.floorLoading ? '<div class="muted small" style="margin-top:10px">جارٍ تحميل تقارير هذا اليوم...</div>' : ''}
-      <div class="note" style="margin-top:12px">يمكنك تحديث تقريرك لنفس التاريخ والشيفت؛ سيُعرض آخر حفظ للإدارة.</div>
+      ${S.floorLoading ? T('<div class="muted small" style="margin-top:10px">جارٍ تحميل تقارير هذا اليوم...</div>') : ''}
+      <div class="note" style="margin-top:12px">${T("يمكنك تحديث تقريرك لنفس التاريخ والشيفت؛ سيُعرض آخر حفظ للإدارة")}.</div>
     </div>`;
 }
 
@@ -1480,11 +1491,11 @@ function floorManagerHtml() {
     }
     return true;
   });
-  const captainOptions = ['<option value="all">كل الكباتن</option>']
+  const captainOptions = [T('<option value="all">كل الكباتن</option>')]
     .concat(captains().map((captain) =>
       `<option value="${esc(captain.id)}" ${filters.captainId === captain.id ? 'selected' : ''}>${esc(captain.name)}</option>`
     )).join('');
-  const shiftOptions = ['<option value="all">كل الشيفتات</option>']
+  const shiftOptions = [T('<option value="all">كل الشيفتات</option>')]
     .concat(shifts.map((key) => {
       const parts = key.split('|');
       return `<option value="${esc(key)}" ${filters.shift === key ? 'selected' : ''}>${floorTimeLabel(parts[0])} - ${floorTimeLabel(parts[1])}</option>`;
@@ -1493,26 +1504,26 @@ function floorManagerHtml() {
     sum + (report.items || []).filter((item) => item.status === 'cleaning' || item.status === 'maintenance').length, 0);
   return `
     <div class="card floor-panel">
-      <div class="card-title">تقارير فحص الفلور · للإدارة</div>
+      <div class="card-title">${T("تقارير فحص الفلور")} · ${T("للإدارة")}</div>
       <div class="grid2 floor-filters">
-        <div class="field"><label for="floorScope">نطاق البحث</label>
-          <select id="floorScope"><option value="month" ${filters.scope === 'month' ? 'selected' : ''}>الشهر المحدد</option><option value="all" ${filters.scope === 'all' ? 'selected' : ''}>كل الأشهر</option></select>
+        <div class="field"><label for="floorScope">${T("نطاق البحث")}</label>
+          <select id="floorScope"><option value="month" ${filters.scope === 'month' ? 'selected' : ''}>${T("الشهر المحدد")}</option><option value="all" ${filters.scope === 'all' ? 'selected' : ''}>${T("كل الأشهر")}</option></select>
         </div>
-        <div class="field"><label for="floorMonth">الشهر</label><input id="floorMonth" type="month" value="${esc(filters.month)}" ${filters.scope === 'all' ? 'disabled' : ''}></div>
-        <div class="field"><label for="floorReportDate">يوم محدد (اختياري)</label><input id="floorReportDate" type="date" value="${esc(filters.date)}"></div>
-        <div class="field"><label for="floorSearch">بحث في التقارير</label><input id="floorSearch" type="search" value="${esc(filters.search)}" placeholder="كابتن أو مهمة أو ملاحظة"></div>
-        <div class="field"><label for="floorCaptainFilter">الكابتن</label><select id="floorCaptainFilter">${captainOptions}</select></div>
-        <div class="field"><label for="floorShiftFilter">الشيفت</label><select id="floorShiftFilter">${shiftOptions}</select></div>
+        <div class="field"><label for="floorMonth">${T("الشهر")}</label><input id="floorMonth" type="month" value="${esc(filters.month)}" ${filters.scope === 'all' ? 'disabled' : ''}></div>
+        <div class="field"><label for="floorReportDate">${T("يوم محدد (اختياري")})</label><input id="floorReportDate" type="date" value="${esc(filters.date)}"></div>
+        <div class="field"><label for="floorSearch">${T("بحث في التقارير")}</label><input id="floorSearch" type="search" value="${esc(filters.search)}" placeholder="${T("كابتن أو مهمة أو ملاحظة")}"></div>
+        <div class="field"><label for="floorCaptainFilter">${T("الكابتن")}</label><select id="floorCaptainFilter">${captainOptions}</select></div>
+        <div class="field"><label for="floorShiftFilter">${T("الشيفت")}</label><select id="floorShiftFilter">${shiftOptions}</select></div>
       </div>
       <div class="stats">
-        <div class="stat"><div class="n">${reports.length}</div><div class="l">التقارير في الفترة</div></div>
-        <div class="stat amber"><div class="n">${flagged}</div><div class="l">بنود تحتاج متابعة</div></div>
-        <div class="stat"><div class="n">${new Set(reports.map((report) => report.captainId)).size}</div><div class="l">كباتن سجلوا</div></div>
+        <div class="stat"><div class="n">${reports.length}</div><div class="l">${T("التقارير في الفترة")}</div></div>
+        <div class="stat amber"><div class="n">${flagged}</div><div class="l">${T("بنود تحتاج متابعة")}</div></div>
+        <div class="stat"><div class="n">${new Set(reports.map((report) => report.captainId)).size}</div><div class="l">${T("كباتن سجلوا")}</div></div>
       </div>
-      ${S.floorLoading ? '<div class="empty"><span class="spin"></span><br>جارٍ تحميل التقارير...</div>' : ''}
+      ${S.floorLoading ? T('<div class="empty"><span class="spin"></span><br>جارٍ تحميل التقارير...</div>') : ''}
       ${S.floorError ? `<div class="note" style="margin-bottom:12px">${esc(S.floorError)}</div>` : ''}
       <div class="floor-report-list">
-        ${reports.map(floorReportCardHtml).join('') || (!S.floorLoading ? '<div class="empty">لا توجد تقارير في الفترة المحددة</div>' : '')}
+        ${reports.map(floorReportCardHtml).join('') || (!S.floorLoading ? T('<div class="empty">لا توجد تقارير في الفترة المحددة</div>') : '')}
       </div>
     </div>`;
 }
@@ -1533,8 +1544,8 @@ function parsePlanMeals(nt) {
 }
 
 function mealCountOptionsHtml(selected) {
-  const labels = ['', 'وجبة واحدة', 'وجبتان', '3 وجبات', '4 وجبات', '5 وجبات', '6 وجبات', '7 وجبات', '8 وجبات'];
-  let out = '<option value="">اختر عدد الوجبات</option>';
+  const labels = ['', T('وجبة واحدة'), T('وجبتان'), T('3 وجبات'), T('4 وجبات'), T('5 وجبات'), T('6 وجبات'), T('7 وجبات'), T('8 وجبات')];
+  let out = T('<option value="">اختر عدد الوجبات</option>');
   for (let i = 1; i <= 8; i++) {
     out += `<option value="${i}" ${selected === i ? 'selected' : ''}>${labels[i]}</option>`;
   }
@@ -1543,7 +1554,7 @@ function mealCountOptionsHtml(selected) {
 
 function mealPhotoPreviewHtml(photo, index) {
   if (!photo) return '';
-  return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="صورة وجبة ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">حذف الصورة</button></div>`;
+  return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="${T("صورة وجبة")} ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">${T("حذف الصورة")}</button></div>`;
 }
 
 function resultPhotoKindLabel(kind) {
@@ -1555,28 +1566,28 @@ function resultPhotoKindLabel(kind) {
 function resultPhotoPreviewHtml(photo, kind) {
   if (!photo) return '';
   const label = resultPhotoKindLabel(kind);
-  return `<img src="${esc(photo)}" alt="${label}" style="max-width:100%; height:auto;"><button type="button" class="btn xs danger" data-act="remove-result-photo" data-kind="${kind}">حذف الصورة</button>`;
+  return `<img src="${esc(photo)}" alt="${label}" style="max-width:100%; height:auto;"><button type="button" class="btn xs danger" data-act="remove-result-photo" data-kind="${kind}">${T("حذف الصورة")}</button>`;
 }
 
 function planPhotoDeleteBtn(clientId, kind, mealIndex) {
   if (!clientId) return '';
   const indexAttr = mealIndex === undefined ? '' : ` data-meal-index="${mealIndex}"`;
-  const label = kind === 'meal' ? 'صورة الوجبة' : resultPhotoKindLabel(kind);
-  return `<button type="button" class="btn xs danger" data-act="delete-plan-photo" data-client-id="${esc(clientId)}" data-photo-kind="${kind}"${indexAttr} aria-label="حذف ${label}">حذف الصورة</button>`;
+  const label = kind === 'meal' ? T('صورة الوجبة') : resultPhotoKindLabel(kind);
+  return `<button type="button" class="btn xs danger" data-act="delete-plan-photo" data-client-id="${esc(clientId)}" data-photo-kind="${kind}"${indexAttr} aria-label="${T("حذف")} ${label}">${T("حذف الصورة")}</button>`;
 }
 
 const MEASUREMENT_FIELDS = [
-  { key: 'age', label: 'السن' },
-  { key: 'armRight', label: 'الذراع الايمن' },
-  { key: 'armLeft', label: 'الذراع الايسر' },
-  { key: 'shoulder', label: 'الكتف' },
-  { key: 'chest', label: 'الصدر' },
-  { key: 'back', label: 'الظهر' },
-  { key: 'belly', label: 'البطن' },
-  { key: 'legRight', label: 'الرجل اليمنى' },
-  { key: 'legLeft', label: 'الرجل اليسرى' },
-  { key: 'glutes', label: 'عضلات المؤخرة' },
-  { key: 'calves', label: 'السمانة' },
+  { key: 'age', label: T('السن') },
+  { key: 'armRight', label: T('الذراع الايمن') },
+  { key: 'armLeft', label: T('الذراع الايسر') },
+  { key: 'shoulder', label: T('الكتف') },
+  { key: 'chest', label: T('الصدر') },
+  { key: 'back', label: T('الظهر') },
+  { key: 'belly', label: T('البطن') },
+  { key: 'legRight', label: T('الرجل اليمنى') },
+  { key: 'legLeft', label: T('الرجل اليسرى') },
+  { key: 'glutes', label: T('عضلات المؤخرة') },
+  { key: 'calves', label: T('السمانة') },
 ];
 const MEASUREMENT_SIDE_FIELDS = MEASUREMENT_FIELDS.filter(({ key }) => key !== 'age');
 
@@ -1613,7 +1624,7 @@ function measurementsReadHtml(nt) {
     .filter(({ key }) => before[key] || after[key])
     .map(({ key, label }) => `
       <tr style="border-bottom:1px dashed var(--line);">
-        <td style="text-align:right; padding:7px 4px; color:var(--muted);">${label}</td>
+        <td style="text-align:start; padding:7px 4px; color:var(--muted);">${label}</td>
         <td style="text-align:center; padding:7px 4px; font-weight:700;">${before[key] ? esc(before[key]) : '—'}</td>
         <td style="text-align:center; padding:7px 4px; font-weight:700; color:var(--brand);">${after[key] ? esc(after[key]) : '—'}</td>
       </tr>`)
@@ -1621,14 +1632,14 @@ function measurementsReadHtml(nt) {
   if (!rows && !age) return '';
   return `
     <div class="plan-box" style="margin-top:12px">
-      <div class="plan-box-head"><span class="plan-ico">📐</span><h3>المقاسات</h3></div>
-      ${age ? `<div class="kv"><span class="k">السن</span><span class="v">${esc(age)}</span></div>` : ''}
+      <div class="plan-box-head"><span class="plan-ico">📐</span><h3>${T("المقاسات")}</h3></div>
+      ${age ? `<div class="kv"><span class="k">${T("السن")}</span><span class="v">${esc(age)}</span></div>` : ''}
       ${rows ? `
       <div style="overflow-x:auto; margin-top:4px;">
         <table style="width:100%; border-collapse:collapse; font-size:13px;">
           <thead>
             <tr style="border-bottom:1px solid var(--line);">
-              <th style="text-align:right; padding:7px 4px; color:var(--muted); font-size:12px;">المقاس</th>
+              <th style="text-align:start; padding:7px 4px; color:var(--muted); font-size:12px;">${T("المقاس")}</th>
               <th style="text-align:center; padding:7px 4px; color:var(--muted); font-size:12px;">before</th>
               <th style="text-align:center; padding:7px 4px; color:var(--muted); font-size:12px;">after</th>
             </tr>
@@ -1655,10 +1666,10 @@ function planBadgesHtml(nt) {
     (meas.before && MEASUREMENT_SIDE_FIELDS.some(({ key }) => meas.before[key])) ||
     (meas.after && MEASUREMENT_SIDE_FIELDS.some(({ key }) => meas.after[key])) ||
     MEASUREMENT_SIDE_FIELDS.some(({ key }) => meas[key]));
-  if (hasNutrition) badges.push('<span class="badge green">🥗 نظام غذائي</span>');
-  if (hasTraining) badges.push('<span class="badge blue">🏋️ نظام تدريبي</span>');
-  if (hasResults) badges.push('<span class="badge amber">📊 نتائج</span>');
-  if (!badges.length) badges.push('<span class="badge gray">📋 نظام محفوظ</span>');
+  if (hasNutrition) badges.push(T('<span class="badge green">🥗 نظام غذائي</span>'));
+  if (hasTraining) badges.push(T('<span class="badge blue">🏋️ نظام تدريبي</span>'));
+  if (hasResults) badges.push(T('<span class="badge amber">📊 نتائج</span>'));
+  if (!badges.length) badges.push(T('<span class="badge gray">📋 نظام محفوظ</span>'));
   if (nt.nutritionDate) badges.push(`<span class="badge gray">📅 ${esc(nt.nutritionDate)}</span>`);
   return badges.join('');
 }
@@ -1676,7 +1687,7 @@ function planResultsReadHtml(nt, deleteClientId) {
     : '';
   return `
     <div class="client-plan-results">
-      <div class="plan-box-head" style="margin-top:14px"><span class="plan-ico">📊</span><h3>النتائج</h3></div>
+      <div class="plan-box-head" style="margin-top:14px"><span class="plan-ico">📊</span><h3>${T("النتائج")}</h3></div>
       ${notes ? `<div class="plan-content" style="margin-top:8px">${esc(notes)}</div>` : ''}
       ${before || after || beforeNew || afterNew ? `<div class="plans-grid" style="margin-top:10px">
         ${photoBox(before, 'before', 'green')}
@@ -1692,46 +1703,46 @@ function clientPlanHtml(c) {
   const nt = c.nutritionTraining;
   const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
   const editBtn = canEdit
-    ? `<button class="btn xs outline" data-act="edit-plan" data-id="${esc(c.id)}">${nt ? 'تعديل النظام' : 'إضافة نظام'}</button>`
+    ? `<button class="btn xs outline" data-act="edit-plan" data-id="${esc(c.id)}">${nt ? T('تعديل النظام') : T('إضافة نظام')}</button>`
     : '';
   const deleteBtn = canEdit && nt
-    ? `<button class="btn xs danger" data-act="delete-plan" data-id="${esc(c.id)}">حذف النظام</button>`
+    ? `<button class="btn xs danger" data-act="delete-plan" data-id="${esc(c.id)}">${T("حذف النظام")}</button>`
     : '';
-  const sendBtn = `<button class="btn xs outline" data-act="send-client" data-id="${esc(c.id)}">إرسال للعميل</button>`;
+  const sendBtn = `<button class="btn xs outline" data-act="send-client" data-id="${esc(c.id)}">${T("إرسال للعميل")}</button>`;
   const headActions = `<span style="display:inline-flex;gap:6px;flex-wrap:wrap">${editBtn}${deleteBtn}${sendBtn}</span>`;
   if (!nt) {
     return `
       <div class="card client-plan-card">
-        <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${headActions}</div>
-        <div class="note">لم يتم حفظ نظام غذائي أو تدريبي لهذا العميل بعد.</div>
+        <div class="card-title">${T("النظام الغذائي والتدريبي")} <span class="spacer"></span>${headActions}</div>
+        <div class="note">${T("لم يتم حفظ نظام غذائي أو تدريبي لهذا العميل بعد")}.</div>
       </div>`;
   }
   const updated = nt.updatedAt
-    ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
+    ? `${T("آخر تحديث")}: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
     : '';
   const macros = [
-    nt.calories ? `السعرات: ${esc(nt.calories)}` : '',
-    nt.protein ? `البروتين: ${esc(nt.protein)}` : '',
-    nt.carbs ? `الكربوهيدرات: ${esc(nt.carbs)}` : '',
-    nt.fats ? `الدهون: ${esc(nt.fats)}` : '',
+    nt.calories ? `${T("السعرات")}: ${esc(nt.calories)}` : '',
+    nt.protein ? `${T("البروتين")}: ${esc(nt.protein)}` : '',
+    nt.carbs ? `${T("الكربوهيدرات")}: ${esc(nt.carbs)}` : '',
+    nt.fats ? `${T("الدهون")}: ${esc(nt.fats)}` : '',
   ].filter(Boolean);
   return `
     <div class="card client-plan-card">
-      <div class="card-title">النظام الغذائي والتدريبي <span class="spacer"></span>${headActions}</div>
+      <div class="card-title">${T("النظام الغذائي والتدريبي")} <span class="spacer"></span>${headActions}</div>
       <div class="row-sub" style="margin-bottom:10px">
-        ${nt.nutritionDate ? `تاريخ النظام: ${esc(nt.nutritionDate)}` : ''}
+        ${nt.nutritionDate ? `${T("تاريخ النظام")}: ${esc(nt.nutritionDate)}` : ''}
         ${nt.nutritionDate && updated ? ' · ' : ''}
         ${updated}
       </div>
       <div class="plans-grid">
         <section class="plan-box nutrition">
-          <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+          <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>${T("النظام الغذائي")}</h3></div>
           ${macros.length ? `<div class="plan-badges">${macros.map((b) => `<span class="badge gray">${b}</span>`).join('')}</div>` : ''}
           ${mealsReadHtml(nt, canEdit ? c.id : '')}
           ${nt.captainNotes ? `<div class="plan-content">${esc(nt.captainNotes)}</div>` : ''}
         </section>
         <section class="plan-box training">
-          <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+          <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>${T("النظام التدريبي")}</h3></div>
           ${trainingReadHtml(nt)}
         </section>
       </div>
@@ -1745,17 +1756,17 @@ function mealBoxHtml(index, meal) {
   return `
     <div class="meal-card" data-meal-index="${index}">
       <div class="meal-card-head">
-        <strong>وجبة ${index + 1}</strong>
-        <label class="btn xs outline meal-photo-add">📷 إضافة صورة<input type="file" accept="image/*" data-meal-photo="${index}"></label>
+        <strong>${T("وجبة")} ${index + 1}</strong>
+        <label class="btn xs outline meal-photo-add">📷 ${T("إضافة صورة")}<input type="file" accept="image/*" data-meal-photo="${index}"></label>
       </div>
-      <textarea data-meal-text="${index}" rows="3" maxlength="3000" placeholder="اكتب تفاصيل الوجبة: المكونات، الكميات، البدائل...">${esc(text)}</textarea>
+      <textarea data-meal-text="${index}" rows="3" maxlength="3000" placeholder="${T("اكتب تفاصيل الوجبة: المكونات، الكميات، البدائل")}...">${esc(text)}</textarea>
       <input type="hidden" data-meal-photo-data="${index}" value="${esc(photo)}">
       <div class="meal-photo-preview-slot">${mealPhotoPreviewHtml(photo, index)}</div>
     </div>`;
 }
 
 function mealBoxesHtml(count, existing) {
-  if (!count) return '<div class="meal-empty">اختر عدد الوجبات أولًا لتظهر مربعات الوجبات هنا.</div>';
+  if (!count) return T('<div class="meal-empty">اختر عدد الوجبات أولًا لتظهر مربعات الوجبات هنا.</div>');
   const list = existing || [];
   let html = '';
   for (let i = 0; i < count; i++) html += mealBoxHtml(i, list[i] || { text: '', photo: '' });
@@ -1777,14 +1788,14 @@ function captureMealBoxes() {
 
 function mealsReadHtml(nt, deleteClientId) {
   const parsed = parsePlanMeals(nt);
-  if (!parsed.mealCount) return '<span class="muted">لم تتم إضافة وجبات بعد.</span>';
+  if (!parsed.mealCount) return T('<span class="muted">لم تتم إضافة وجبات بعد.</span>');
   return `<div class="meal-list">${Array.from({ length: parsed.mealCount }, (_, index) => {
     const meal = parsed.meals[index] || { text: '', photo: '' };
     return `
       <div class="meal-card meal-read-card">
-        <div class="meal-card-head"><strong>وجبة ${index + 1}</strong></div>
-        ${meal.photo ? `<div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(meal.photo)}" alt="صورة وجبة ${index + 1}">${planPhotoDeleteBtn(deleteClientId, 'meal', index)}</div>` : ''}
-        <div class="plan-content meal-read-text">${meal.text ? esc(meal.text) : '<span class="muted">بدون تفاصيل</span>'}</div>
+        <div class="meal-card-head"><strong>${T("وجبة")} ${index + 1}</strong></div>
+        ${meal.photo ? `<div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(meal.photo)}" alt="${T("صورة وجبة")} ${index + 1}">${planPhotoDeleteBtn(deleteClientId, 'meal', index)}</div>` : ''}
+        <div class="plan-content meal-read-text">${meal.text ? esc(meal.text) : T('<span class="muted">بدون تفاصيل</span>')}</div>
       </div>`;
   }).join('')}</div>`;
 }
@@ -1809,28 +1820,28 @@ function parseTrainingPlan(nt) {
 
 const TRAINING_SPLIT_DAYS = {
   ppl: [
-    { key: 'push', label: 'Push (دفع)' },
-    { key: 'pull', label: 'Pull (سحب)' },
-    { key: 'leg', label: 'Leg (أرجل)' },
+    { key: 'push', label: T('Push (دفع)') },
+    { key: 'pull', label: T('Pull (سحب)') },
+    { key: 'leg', label: T('Leg (أرجل)') },
   ],
   upper_lower: [
-    { key: 'upper', label: 'Upper (علوي)' },
-    { key: 'lower', label: 'Lower (سفلي)' },
+    { key: 'upper', label: T('Upper (علوي)') },
+    { key: 'lower', label: T('Lower (سفلي)') },
   ],
   full_body: [
-    { key: 'fullBody', label: 'Full Body (جسم بالكامل)' },
+    { key: 'fullBody', label: T('Full Body (جسم بالكامل)') },
   ],
   custom: [
-    { key: 'custom', label: 'Custom (مخصص)' },
+    { key: 'custom', label: T('Custom (مخصص)') },
   ],
 };
 
 function trainingTypeOptionsHtml(selected) {
-  return `<option value="">اختر النظام التدريبي</option>
+  return `<option value="">${T("اختر النظام التدريبي")}</option>
     <option value="ppl" ${selected === 'ppl' ? 'selected' : ''}>Push / Pull / Leg</option>
-    <option value="upper_lower" ${selected === 'upper_lower' ? 'selected' : ''}>Upper / Lower (علوي / سفلي)</option>
-    <option value="full_body" ${selected === 'full_body' ? 'selected' : ''}>Full Body (جسم بالكامل)</option>
-    <option value="custom" ${selected === 'custom' ? 'selected' : ''}>Custom (مخصص)</option>`;
+    <option value="upper_lower" ${selected === 'upper_lower' ? 'selected' : ''}>${T("Upper / Lower (علوي / سفلي)")}</option>
+    <option value="full_body" ${selected === 'full_body' ? 'selected' : ''}>${T("Full Body (جسم بالكامل)")}</option>
+    <option value="custom" ${selected === 'custom' ? 'selected' : ''}>${T("Custom (مخصص)")}</option>`;
 }
 
 function dayCountOptionsHtml(value, from, to) {
@@ -1852,18 +1863,18 @@ function trainingDayBoxHtml(day, text, dateVal, setsVal, repsVal) {
           <select data-training-sets="${day.key}" style="${selectStyle}">${dayCountOptionsHtml(setsVal, 1, 4)}</select>
           <label style="font-size: 12px; color: var(--muted);">reps</label>
           <select data-training-reps="${day.key}" style="${selectStyle}">${dayCountOptionsHtml(repsVal, 6, 30)}</select>
-          <label style="font-size: 12px; color: var(--muted);">التاريخ:</label>
+          <label style="font-size: 12px; color: var(--muted);">${T("التاريخ")}:</label>
           <input type="date" data-training-date="${day.key}" value="${esc(dateVal || '')}" style="padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px;">
         </div>
       </div>
-      <textarea data-training-text="${day.key}" rows="4" maxlength="5000" placeholder="اكتب تفاصيل ${day.label}...">${esc(text || '')}</textarea>
+      <textarea data-training-text="${day.key}" rows="4" maxlength="5000" placeholder="${T("اكتب تفاصيل")} ${day.label}...">${esc(text || '')}</textarea>
     </div>`;
 }
 
 function trainingBoxesHtml(type, existingDays, existingDates, existingSets, existingReps) {
   const list = TRAINING_SPLIT_DAYS[type];
   if (!list) {
-    return '<div class="meal-empty">اختر النظام التدريبي لتظهر مربعات التمارين هنا.</div>';
+    return T('<div class="meal-empty">اختر النظام التدريبي لتظهر مربعات التمارين هنا.</div>');
   }
   const days = existingDays || {};
   const dates = existingDates || {};
@@ -1913,30 +1924,30 @@ function trainingReadHtml(nt) {
   const cardioBox = (plan.days.cardio || plan.dates.cardioDate) ? `
       <div class="meal-card meal-read-card">
         <div class="meal-card-head">
-          <strong>كارديو (إضافة)</strong>
-          ${plan.dates.cardioDate ? `<span class="badge blue" style="margin-right:auto;">التاريخ: ${esc(plan.dates.cardioDate)}</span>` : ''}
+          <strong>${T("كارديو (إضافة")})</strong>
+          ${plan.dates.cardioDate ? `<span class="badge blue" style="margin-inline-start:auto;">${T("التاريخ")}: ${esc(plan.dates.cardioDate)}</span>` : ''}
         </div>
-        <div class="plan-content meal-read-text">${plan.days.cardio ? esc(plan.days.cardio) : '<span class="muted">بدون تفاصيل</span>'}</div>
+        <div class="plan-content meal-read-text">${plan.days.cardio ? esc(plan.days.cardio) : T('<span class="muted">بدون تفاصيل</span>')}</div>
       </div>` : '';
   if (list) {
     return `<div class="meal-list">${list.map((day) => {
       const meta = [];
-      if (plan.dates[day.key + 'Date']) meta.push(`التاريخ: ${esc(plan.dates[day.key + 'Date'])}`);
+      if (plan.dates[day.key + 'Date']) meta.push(`${T("التاريخ")}: ${esc(plan.dates[day.key + 'Date'])}`);
       if (plan.sets[day.key]) meta.push(`sets: ${esc(plan.sets[day.key])}`);
       if (plan.reps[day.key]) meta.push(`reps: ${esc(plan.reps[day.key])}`);
-      const metaBadge = meta.length ? `<span class="badge blue" style="margin-right:auto;">${meta.join(' · ')}</span>` : '';
+      const metaBadge = meta.length ? `<span class="badge blue" style="margin-inline-start:auto;">${meta.join(' · ')}</span>` : '';
       return `
       <div class="meal-card meal-read-card">
         <div class="meal-card-head">
           <strong>${day.label}</strong>
           ${metaBadge}
         </div>
-        <div class="plan-content meal-read-text">${plan.days[day.key] ? esc(plan.days[day.key]) : '<span class="muted">بدون تفاصيل</span>'}</div>
+        <div class="plan-content meal-read-text">${plan.days[day.key] ? esc(plan.days[day.key]) : T('<span class="muted">بدون تفاصيل</span>')}</div>
       </div>`;
     }).join('')}${cardioBox}</div>`;
   }
   const legacy = nt.training ? `<div class="plan-content">${esc(nt.training)}</div>` : null;
-  return cardioBox ? `<div class="meal-list">${cardioBox}</div>` : (legacy || '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>');
+  return cardioBox ? `<div class="meal-list">${cardioBox}</div>` : (legacy || T('<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>'));
 }
 
 function plansHtml() {
@@ -1947,90 +1958,90 @@ function plansHtml() {
   const client = chosenId ? list.find((c) => c.id === chosenId) : null;
   const nt = (client && client.nutritionTraining) || {};
   const updated = nt.updatedAt
-    ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
+    ? `${T("آخر تحديث")}: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
     : '';
   const parsed = parsePlanMeals(nt);
   const trainingPlan = parseTrainingPlan(nt);
   const selectorHtml = `
     <div class="field" style="margin-bottom:12px">
-      <label for="planClientSelect">العميل</label>
+      <label for="planClientSelect">${T("العميل")}</label>
       <select id="planClientSelect" class="chip-select" style="width:100%">
-        <option value="">— اختر العميل —</option>
-        ${list.map((c) => `<option value="${esc(c.id)}" ${chosenId === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.code || 'بدون كود')})</option>`).join('')}
+        <option value="">— ${T("اختر العميل")} —</option>
+        ${list.map((c) => `<option value="${esc(c.id)}" ${chosenId === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.code || T('بدون كود'))})</option>`).join('')}
       </select>
     </div>`;
 
   if (!canEdit) {
     return `
       <div class="card plans-panel">
-        <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+        <div class="card-title">${T("النظام الغذائي والنظام التدريبي")}</div>
         ${selectorHtml}
-        <div class="note">للعرض فقط — التعديل متاح للمدير والكباتن.</div>
+        <div class="note">${T("للعرض فقط — التعديل متاح للمدير والكباتن")}.</div>
       </div>
       ${client
         ? clientPlanHtml(client)
-        : `<div class="card"><div class="empty">اختر عميلًا لعرض نظامه الغذائي والتدريبي</div></div>`}`;
+        : `<div class="card"><div class="empty">${T("اختر عميلًا لعرض نظامه الغذائي والتدريبي")}</div></div>`}`;
   }
 
   if (!client) {
     return `
       <div class="card plans-panel">
-        <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+        <div class="card-title">${T("النظام الغذائي والنظام التدريبي")}</div>
         ${selectorHtml}
-        <div class="note">اختر العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء.</div>
+        <div class="note">${T("اختر العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء")}.</div>
       </div>`;
   }
 
   return `
     <div class="card plans-panel">
-      <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+      <div class="card-title">${T("النظام الغذائي والنظام التدريبي")}</div>
       ${selectorHtml}
-      <div class="row-sub" style="margin-bottom:10px">العميل المحدد: <strong>${esc(client.name)}</strong> (${esc(client.code || '—')})</div>
-      <div class="note" style="margin-bottom:12px">اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. يتم حفظ النظام داخل ملف العميل ويظهر لكل الحسابات فورًا.</div>
+      <div class="row-sub" style="margin-bottom:10px">${T("العميل المحدد")}: <strong>${esc(client.name)}</strong> (${esc(client.code || '—')})</div>
+      <div class="note" style="margin-bottom:12px">${T("اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. يتم حفظ النظام داخل ملف العميل ويظهر لكل الحسابات فورًا")}.</div>
       <form id="plansForm">
         <div class="plans-grid">
           <section class="plan-box nutrition">
-            <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+            <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>${T("النظام الغذائي")}</h3></div>
             <div class="field">
-              <label>التاريخ</label><input type="date" name="nutritionDate" value="${esc(nt.nutritionDate || '')}">
+              <label>${T("التاريخ")}</label><input type="date" name="nutritionDate" value="${esc(nt.nutritionDate || '')}">
             </div>
             <div class="field meal-count-field">
-              <label for="mealCount">عدد الوجبات</label>
+              <label for="mealCount">${T("عدد الوجبات")}</label>
               <select id="mealCount" name="mealCount">${mealCountOptionsHtml(parsed.mealCount)}</select>
             </div>
             <div id="mealBoxes" class="meal-list">${mealBoxesHtml(parsed.mealCount, parsed.meals)}</div>
-            <div class="field"><label>السعرات</label><input name="calories" value="${esc(nt.calories || '')}"></div>
-            <div class="field"><label>البروتين</label><input name="protein" value="${esc(nt.protein || '')}"></div>
-            <div class="field"><label>الكربوهيدرات</label><input name="carbs" value="${esc(nt.carbs || '')}"></div>
-            <div class="field"><label>الدهون</label><input name="fats" value="${esc(nt.fats || '')}"></div>
-            <div class="field"><label>ملاحظات الكابتن</label><textarea name="captainNotes">${esc(nt.captainNotes || '')}</textarea></div>
+            <div class="field"><label>${T("السعرات")}</label><input name="calories" value="${esc(nt.calories || '')}"></div>
+            <div class="field"><label>${T("البروتين")}</label><input name="protein" value="${esc(nt.protein || '')}"></div>
+            <div class="field"><label>${T("الكربوهيدرات")}</label><input name="carbs" value="${esc(nt.carbs || '')}"></div>
+            <div class="field"><label>${T("الدهون")}</label><input name="fats" value="${esc(nt.fats || '')}"></div>
+            <div class="field"><label>${T("ملاحظات الكابتن")}</label><textarea name="captainNotes">${esc(nt.captainNotes || '')}</textarea></div>
           </section>
           <section class="plan-box training">
-            <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+            <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>${T("النظام التدريبي")}</h3></div>
             <div class="field meal-count-field">
-              <label for="trainingType">النظام التدريبي</label>
+              <label for="trainingType">${T("النظام التدريبي")}</label>
               <select id="trainingType" name="trainingType">${trainingTypeOptionsHtml(trainingPlan.type)}</select>
             </div>
             <div id="trainingBoxes" class="meal-list">${trainingBoxesHtml(trainingPlan.type, trainingPlan.days, trainingPlan.dates, trainingPlan.sets, trainingPlan.reps)}</div>
             <div class="field" style="margin-top:12px;">
-              <label>كارديو (إضافة)</label>
+              <label>${T("كارديو (إضافة")})</label>
               <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-                <label style="font-size: 12px; color: var(--muted);">التاريخ:</label>
+                <label style="font-size: 12px; color: var(--muted);">${T("التاريخ")}:</label>
                 <input type="date" data-training-date="cardio" value="${esc(trainingPlan.dates.cardioDate || '')}" style="padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px;">
               </div>
-              <textarea data-training-text="cardio" rows="3" maxlength="5000" placeholder="اكتب تفاصيل الكارديو...">${esc(trainingPlan.days.cardio || '')}</textarea>
+              <textarea data-training-text="cardio" rows="3" maxlength="5000" placeholder="${T("اكتب تفاصيل الكارديو")}...">${esc(trainingPlan.days.cardio || '')}</textarea>
             </div>
           </section>
         </div>
         <div class="plans-grid" style="margin-top:15px">
            <section class="card plan-box">
-             <div class="plan-box-head"><h3>النتائج</h3></div>
+             <div class="plan-box-head"><h3>${T("النتائج")}</h3></div>
              <div class="field">
-               <label>ملاحظات النتائج</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea>
+               <label>${T("ملاحظات النتائج")}</label><textarea name="resultsNotes">${esc(nt.resultsNotes || '')}</textarea>
              </div>
              <div class="field">
                <label>inbody</label>
-               <label class="btn xs outline">📷 رفع صورة
+               <label class="btn xs outline">📷 ${T("رفع صورة")}
                  <input type="file" accept="image/*" data-result-photo="before" style="display:none">
                </label>
                <input type="hidden" name="photoBefore" value="${esc(nt.photoBefore || '')}">
@@ -2038,7 +2049,7 @@ function plansHtml() {
              </div>
              <div class="field">
                <label>inbody</label>
-               <label class="btn xs outline">📷 رفع صورة
+               <label class="btn xs outline">📷 ${T("رفع صورة")}
                  <input type="file" accept="image/*" data-result-photo="after" style="display:none">
                </label>
                <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
@@ -2046,7 +2057,7 @@ function plansHtml() {
              </div>
              <div class="field">
                <label>before</label>
-               <label class="btn xs outline">📷 رفع صورة
+               <label class="btn xs outline">📷 ${T("رفع صورة")}
                  <input type="file" accept="image/*" data-result-photo="beforeNew" style="display:none">
                </label>
                <input type="hidden" name="photoBeforeNew" value="${esc(nt.photoBeforeNew || '')}">
@@ -2054,22 +2065,22 @@ function plansHtml() {
              </div>
              <div class="field">
                <label>after</label>
-               <label class="btn xs outline">📷 رفع صورة
+               <label class="btn xs outline">📷 ${T("رفع صورة")}
                  <input type="file" accept="image/*" data-result-photo="afterNew" style="display:none">
                </label>
                <input type="hidden" name="photoAfterNew" value="${esc(nt.photoAfterNew || '')}">
                <div class="result-photo-preview" data-result-photo-preview="afterNew">${resultPhotoPreviewHtml(nt.photoAfterNew || '', 'afterNew')}</div>
              </div>
              <div class="field" style="margin-top:15px;">
-               <button class="btn" type="button" style="width:100%;" id="analyzeInbodyBtn">تحليل الصورة بذكاء اصطناعي</button>
+               <button class="btn" type="button" style="width:100%;" id="analyzeInbodyBtn">${T("تحليل الصورة بذكاء اصطناعي")}</button>
                <div id="analyzeResult" class="analyze-result" style="display:none; margin-top:10px;"></div>
              </div>
            </section>
            <section class="card plan-box">
-             <div class="plan-box-head"><span class="plan-ico">📐</span><h3>المقاسات</h3></div>
+             <div class="plan-box-head"><span class="plan-ico">📐</span><h3>${T("المقاسات")}</h3></div>
              <div class="field">
-               <label>السن</label>
-               <input data-measure="age" value="${esc((nt.measurements && nt.measurements.age) || '')}" inputmode="decimal" placeholder="بالسنوات">
+               <label>${T("السن")}</label>
+               <input data-measure="age" value="${esc((nt.measurements && nt.measurements.age) || '')}" inputmode="decimal" placeholder="${T("بالسنوات")}">
              </div>
              <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:10px;">
                ${['before', 'after'].map((side) => `
@@ -2080,16 +2091,16 @@ function plansHtml() {
                  ${MEASUREMENT_SIDE_FIELDS.map(({ key, label }) => `
                  <div class="field">
                    <label>${label}</label>
-                   <input data-measure-side="${side}" data-measure-key="${key}" value="${esc(measurementSide(nt, side)[key] || '')}" inputmode="decimal" placeholder="سم">
+                   <input data-measure-side="${side}" data-measure-key="${key}" value="${esc(measurementSide(nt, side)[key] || '')}" inputmode="decimal" placeholder="${T("سم")}">
                  </div>`).join('')}
                </div>`).join('')}
              </div>
            </section>
         </div>
         <div class="plans-actions">
-          <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
-          <button class="btn outline" type="button" data-act="send-client" data-id="${esc(client.id)}">إرسال النظام وجلسات البرايفت للعميل</button>
-          ${client.nutritionTraining ? `<button class="btn danger" type="button" data-act="delete-plan" data-id="${esc(client.id)}">حذف النظام</button>` : ''}
+          <button class="btn" type="submit" id="plansSaveButton">${T("حفظ النظامين")}</button>
+          <button class="btn outline" type="button" data-act="send-client" data-id="${esc(client.id)}">${T("إرسال النظام وجلسات البرايفت للعميل")}</button>
+          ${client.nutritionTraining ? `<button class="btn danger" type="button" data-act="delete-plan" data-id="${esc(client.id)}">${T("حذف النظام")}</button>` : ''}
           ${updated ? `<span class="muted small">${updated}</span>` : ''}
         </div>
       </form>
@@ -2104,20 +2115,20 @@ function activityHtml() {
   const rows = accounts.map((account) => `
     <div class="activity-row">
       <div class="activity-user">${esc(account.name)}<span class="badge ${account.role === 'coach' ? 'blue' : 'green'}">${roleLabel(account.role)}</span></div>
-      <div><small>آخر نشاط</small><strong>${esc(account.lastActivityLabel || 'لم يسجل نشاطًا بعد')}</strong><span>${localDateTime(account.lastActivityAt)}</span></div>
-      <div><small>آخر تسجيل</small><strong>${esc(account.lastRegistrationLabel || 'لا يوجد تسجيل بعد')}</strong><span>${localDateTime(account.lastRegistrationAt)}</span></div>
+      <div><small>${T("آخر نشاط")}</small><strong>${esc(tLabel(account.lastActivityLabel || 'لم يسجل نشاطًا بعد'))}</strong><span>${localDateTime(account.lastActivityAt)}</span></div>
+      <div><small>${T("آخر تسجيل")}</small><strong>${esc(tLabel(account.lastRegistrationLabel || 'لا يوجد تسجيل بعد'))}</strong><span>${localDateTime(account.lastRegistrationAt)}</span></div>
     </div>`).join('');
   return `
     <div class="card">
       <div class="row-actions" style="align-items:center;margin-bottom:12px">
-        <div style="flex:1"><div class="card-title" style="margin:0">آخر نشاط وتسجيل</div><div class="muted small">للكباتن وموظفي الريسيبشن</div></div>
+        <div style="flex:1"><div class="card-title" style="margin:0">${T("آخر نشاط وتسجيل")}</div><div class="muted small">${T("للكباتن وموظفي الريسيبشن")}</div></div>
         <select id="activityRoleFilter" class="chip-select">
-          <option value="all" ${S.activityRole === 'all' ? 'selected' : ''}>الكل</option>
-          <option value="coach" ${S.activityRole === 'coach' ? 'selected' : ''}>الكباتن</option>
-          <option value="reception" ${S.activityRole === 'reception' ? 'selected' : ''}>الريسيبشن</option>
+          <option value="all" ${S.activityRole === 'all' ? 'selected' : ''}>${T("الكل")}</option>
+          <option value="coach" ${S.activityRole === 'coach' ? 'selected' : ''}>${T("الكباتن")}</option>
+          <option value="reception" ${S.activityRole === 'reception' ? 'selected' : ''}>${T("الريسيبشن")}</option>
         </select>
       </div>
-      ${rows || '<div class="empty">لا توجد حسابات كباتن أو ريسيبشن</div>'}
+      ${rows || T('<div class="empty">لا توجد حسابات كباتن أو ريسيبشن</div>')}
     </div>`;
 }
 
@@ -2129,16 +2140,16 @@ function rotationHtml() {
     <div class="rotation-row" data-id="${esc(captain.id)}">
       <div class="rotation-summary">
         <div class="rotation-name"><span class="rotation-position">${index + 1}</span>${esc(captain.name)}
-          ${captain.active ? '' : '<span class="badge gray">الحساب موقوف</span>'}
+          ${captain.active ? '' : T('<span class="badge gray">الحساب موقوف</span>')}
         </div>
         <div class="mr-sub">${captain.monthlyCount !== undefined
-          ? `الموزّع هذا الشهر: <b>${captain.monthlyCount}</b> عميل · الإجمالي: <b>${captain.totalCount || 0}</b>`
-          : included ? 'ضمن قائمة التوزيع' : 'مستبعد من التوزيع'}</div>
+          ? `${T("الموزّع هذا الشهر")}: <b>${captain.monthlyCount}</b> ${T("عميل")} · ${T("الإجمالي")}: <b>${captain.totalCount || 0}</b>`
+          : included ? T('ضمن قائمة التوزيع') : T('مستبعد من التوزيع')}</div>
       </div>
-      <label class="rotation-toggle"><input type="checkbox" data-rotation-included ${included ? 'checked' : ''} ${captain.active ? '' : 'disabled'}> ضمن التوزيع</label>
+      <label class="rotation-toggle"><input type="checkbox" data-rotation-included ${included ? 'checked' : ''} ${captain.active ? '' : 'disabled'}> ${T("ضمن التوزيع")}</label>
       <div class="rotation-order">
-        <button class="btn xs outline" type="button" data-rotation-move="up" aria-label="تقديم الكابتن" ${index === 0 ? 'disabled' : ''}>↑</button>
-        <button class="btn xs outline" type="button" data-rotation-move="down" aria-label="تأخير الكابتن" ${index === S.state.rotation.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="btn xs outline" type="button" data-rotation-move="up" aria-label="${T("تقديم الكابتن")}" ${index === 0 ? 'disabled' : ''}>↑</button>
+        <button class="btn xs outline" type="button" data-rotation-move="down" aria-label="${T("تأخير الكابتن")}" ${index === S.state.rotation.length - 1 ? 'disabled' : ''}>↓</button>
       </div>
     </div>`;
   }).join('');
@@ -2153,11 +2164,11 @@ function rotationHtml() {
       <section class="rotation-captain-group">
         <div class="rotation-captain-group-head">
           <strong>${esc(captain.name)}</strong>
-          <span class="badge">${captainClients.length} عميل</span>
+          <span class="badge">${captainClients.length} ${T("عميل")}</span>
         </div>
         <div class="rotation-client-group-list">
           ${captainClients.map((client) => rotationClientRowHtml(client, isManager)).join('') ||
-            '<div class="rotation-client-empty">لا يوجد عملاء موزّعون لك حتى الآن</div>'}
+            T('<div class="rotation-client-empty">لا يوجد عملاء موزّعون لك حتى الآن</div>')}
         </div>
       </section>`;
   }).join('');
@@ -2167,19 +2178,19 @@ function rotationHtml() {
   const unassignedGroup = unassignedClients.length ? `
     <section class="rotation-captain-group">
       <div class="rotation-captain-group-head">
-        <strong>عملاء بدون كابتن</strong>
-        <span class="badge">${unassignedClients.length} عميل</span>
+        <strong>${T("عملاء بدون كابتن")}</strong>
+        <span class="badge">${unassignedClients.length} ${T("عميل")}</span>
       </div>
       <div class="rotation-client-group-list">${unassignedClients.map((client) => rotationClientRowHtml(client, true)).join('')}</div>
     </section>` : '';
   const settingsPanel = isManager ? `
       <section class="card rotation-panel">
-        <div class="card-title">إعدادات روتيشن العملاء الجدد</div>
-        <div class="note">رتّب الكباتن وحدّد المشاركين في التوزيع. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا.</div>
-        <div class="rotation-list">${rows || '<div class="empty">لا يوجد كباتن في القائمة</div>'}</div>
+        <div class="card-title">${T("إعدادات روتيشن العملاء الجدد")}</div>
+        <div class="note">${T("رتّب الكباتن وحدّد المشاركين في التوزيع. تُستخدم القائمة عند التوزيع التلقائي، مع استمرار إمكانية اختيار كابتن يدويًا")}.</div>
+        <div class="rotation-list">${rows || T('<div class="empty">لا يوجد كباتن في القائمة</div>')}</div>
         <div class="rotation-actions">
-          <button class="btn sm outline" type="button" data-act="rotation-add">＋ إضافة كابتن</button>
-          <button class="btn sm" type="button" data-act="rotation-save">حفظ إعدادات الروتيشن</button>
+          <button class="btn sm outline" type="button" data-act="rotation-add">＋ ${T("إضافة كابتن")}</button>
+          <button class="btn sm" type="button" data-act="rotation-save">${T("حفظ إعدادات الروتيشن")}</button>
         </div>
       </section>` : '';
   return `
@@ -2189,22 +2200,22 @@ function rotationHtml() {
       <section class="card rotation-clients-panel">
         <div class="rotation-clients-heading">
           <div>
-            <div class="card-title">عملاء الروتيشن <span class="badge">${assignedClients.length}</span></div>
+            <div class="card-title">${T("عملاء الروتيشن")} <span class="badge">${assignedClients.length}</span></div>
             <div class="muted small">${isManager
-              ? 'سجلات الروتيشن الموزّعة، مجمّعة في مربع لكل كابتن.'
-              : 'تظهر هنا سجلات الروتيشن الموزّعة لك فقط.'}</div>
+              ? T('سجلات الروتيشن الموزّعة، مجمّعة في مربع لكل كابتن.')
+              : T('تظهر هنا سجلات الروتيشن الموزّعة لك فقط.')}</div>
           </div>
         </div>
         ${isManager && rotationClients().some((client) => !client.phone)
-          ? `<div class="note phone-backfill-note">${rotationClients().filter((client) => !client.phone).length} عميل روتيشن بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بياناته.</div>` : ''}
+          ? `<div class="note phone-backfill-note">${rotationClients().filter((client) => !client.phone).length} ${T("عميل روتيشن بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بياناته")}.</div>` : ''}
         <div class="rotation-client-groups">
-          ${captainGroups || '<div class="empty">لا يوجد عملاء موزّعون</div>'}
+          ${captainGroups || T('<div class="empty">لا يوجد عملاء موزّعون</div>')}
           ${unassignedGroup}
         </div>
         ${isManager ? `
           <div class="rotation-actions">
-            <button class="btn sm" type="button" data-act="rotation-add-client">＋ إضافة سجل روتيشن</button>
-            ${rotationClients().length ? '<button class="btn sm danger" type="button" data-act="rotation-clear-all">تفريغ قائمة الروتيشن</button>' : ''}
+            <button class="btn sm" type="button" data-act="rotation-add-client">＋ ${T("إضافة سجل روتيشن")}</button>
+            ${rotationClients().length ? T('<button class="btn sm danger" type="button" data-act="rotation-clear-all">تفريغ قائمة الروتيشن</button>') : ''}
           </div>` : ''}
       </section>
     </div>`;
@@ -2216,12 +2227,12 @@ function rotationClientRowHtml(client, isManager) {
     <div class="rotation-client-row">
       <div class="rotation-client-info">
         <strong>${esc(client.name)}</strong>
-        <span dir="ltr">${esc(client.phone || 'لا يوجد رقم هاتف')}</span>
-        <small>تاريخ التوزيع: ${distributedAt ? dateValue(fmtShort(distributedAt)) : 'غير محدد'}</small>
+        <span dir="ltr">${esc(client.phone || T('لا يوجد رقم هاتف'))}</span>
+        <small>${T("تاريخ التوزيع")}: ${distributedAt ? dateValue(fmtShort(distributedAt)) : T('غير محدد')}</small>
       </div>
       ${isManager ? `<div class="rotation-client-actions">
-        <button class="btn xs outline" type="button" data-act="edit-rotation-client" data-id="${esc(client.id)}">تعديل</button>
-        <button class="btn xs danger" type="button" data-act="del-rotation-client" data-id="${esc(client.id)}">حذف</button>
+        <button class="btn xs outline" type="button" data-act="edit-rotation-client" data-id="${esc(client.id)}">${T("تعديل")}</button>
+        <button class="btn xs danger" type="button" data-act="del-rotation-client" data-id="${esc(client.id)}">${T("حذف")}</button>
       </div>` : ''}
     </div>`;
 }
@@ -2229,13 +2240,13 @@ function rotationClientRowHtml(client, isManager) {
 /* --------------------------------------------------------------- manage */
 function manageHtml() {
   const tabs = [
-    ['captains', 'الكباتن'],
-    ['reception', 'الريسيبشن'],
-    ['activity', 'النشاط والتسجيل'],
-    ['accounts', 'الحسابات'],
-    ['settings', 'الإعدادات'],
-    ['data', 'النسخ والتصدير'],
-    ['deletionLog', 'سجل الحذف'],
+    ['captains', T('الكباتن')],
+    ['reception', T('الريسيبشن')],
+    ['activity', T('النشاط والتسجيل')],
+    ['accounts', T('الحسابات')],
+    ['settings', T('الإعدادات')],
+    ['data', T('النسخ والتصدير')],
+    ['deletionLog', T('سجل الحذف')],
   ];
 
   let body = '';
@@ -2265,21 +2276,21 @@ function captainsMgrHtml() {
     return `
       <div class="manage-row">
         <div class="mr-main">
-          <div class="mr-name">${esc(c.name)} ${c.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
-          <div class="mr-sub">إجمالي العملاء: ${n} · سجلات الروتيشن هذا الشهر: ${monthlyCount}</div>
-          <div class="mr-sub">${acc ? 'دخول: ' + esc(acc.name) + ' (رقم سري ****)' : 'بدون حساب دخول'}</div>
+          <div class="mr-name">${esc(c.name)} ${c.active === false ? T('<span class="badge gray">موقوف</span>') : ''}</div>
+          <div class="mr-sub">${T("إجمالي العملاء")}: ${n} · ${T("سجلات الروتيشن هذا الشهر")}: ${monthlyCount}</div>
+          <div class="mr-sub">${acc ? T('دخول: ') + esc(acc.name) + T(' (رقم سري ****)') : T('بدون حساب دخول')}</div>
         </div>
-        <button class="btn xs outline" data-act="edit-captain" data-id="${c.id}">تعديل</button>
-        <button class="btn xs danger" data-act="del-captain" data-id="${c.id}">حذف</button>
+        <button class="btn xs outline" data-act="edit-captain" data-id="${c.id}">${T("تعديل")}</button>
+        <button class="btn xs danger" data-act="del-captain" data-id="${c.id}">${T("حذف")}</button>
       </div>`;
   }).join('');
 
   return `
     <div class="note" style="margin-bottom:12px">
-      أضف أسماء الكباتن هنا — عند الإضافة يُنشأ لهم حساب دخول برقم سري مؤقت <b>1111</b> يمكنك تغييره من تبويب الحسابات.
+      ${T("أضف أسماء الكباتن هنا — عند الإضافة يُنشأ لهم حساب دخول برقم سري مؤقت")} <b>1111</b> ${T("يمكنك تغييره من تبويب الحسابات")}.
     </div>
-    ${rows || `<div class="empty"><div class="big">🏋️</div>لا يوجد كباتن</div>`}
-    <button class="btn" data-act="add-captain">＋ إضافة كابتن</button>`;
+    ${rows || `<div class="empty"><div class="big">🏋️</div>${T("لا يوجد كباتن")}</div>`}
+    <button class="btn" data-act="add-captain">＋ ${T("إضافة كابتن")}</button>`;
 }
 
 function receptionMgrHtml() {
@@ -2288,20 +2299,20 @@ function receptionMgrHtml() {
     return `
       <div class="manage-row">
         <div class="mr-main">
-          <div class="mr-name">${esc(r.name)} ${r.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
-          <div class="mr-sub">${acc ? 'دخول: ' + esc(acc.name) : 'بدون حساب دخول'}</div>
+          <div class="mr-name">${esc(r.name)} ${r.active === false ? T('<span class="badge gray">موقوف</span>') : ''}</div>
+          <div class="mr-sub">${acc ? T('دخول: ') + esc(acc.name) : T('بدون حساب دخول')}</div>
         </div>
-        <button class="btn xs outline" data-act="edit-rec" data-id="${r.id}">تعديل</button>
-        <button class="btn xs danger" data-act="del-rec" data-id="${r.id}">حذف</button>
+        <button class="btn xs outline" data-act="edit-rec" data-id="${r.id}">${T("تعديل")}</button>
+        <button class="btn xs danger" data-act="del-rec" data-id="${r.id}">${T("حذف")}</button>
       </div>`;
   }).join('');
 
   return `
     <div class="note" style="margin-bottom:12px">
-      أسماء موظفي الريسيبشن — يُنشأ لكل منهم حساب دخول برقم سري مؤقت <b>2222</b>.
+      ${T("أسماء موظفي الريسيبشن — يُنشأ لكل منهم حساب دخول برقم سري مؤقت")} <b>2222</b>.
     </div>
-    ${rows || `<div class="empty"><div class="big">🛎️</div>لا يوجد موظفو ريسيبشن</div>`}
-    <button class="btn" data-act="add-rec">＋ إضافة موظف ريسيبشن</button>`;
+    ${rows || `<div class="empty"><div class="big">🛎️</div>${T("لا يوجد موظفو ريسيبشن")}</div>`}
+    <button class="btn" data-act="add-rec">＋ ${T("إضافة موظف ريسيبشن")}</button>`;
 }
 
 function accountsMgrHtml() {
@@ -2309,50 +2320,50 @@ function accountsMgrHtml() {
   const rows = (S.state.accounts || []).map((a) => `
     <div class="manage-row">
       <div class="mr-main">
-        <div class="mr-name">${esc(a.name)} ${a.active === false ? '<span class="badge gray">موقوف</span>' : ''}</div>
-        <div class="mr-sub">${roleTag(a.role)} · الرقم السري: <b>${esc(a.pin)}</b></div>
+        <div class="mr-name">${esc(a.name)} ${a.active === false ? T('<span class="badge gray">موقوف</span>') : ''}</div>
+        <div class="mr-sub">${roleTag(a.role)} · ${T("الرقم السري")}: <b>${esc(a.pin)}</b></div>
       </div>
-      <button class="btn xs outline" data-act="edit-account" data-id="${a.id}">تعديل</button>
-      <button class="btn xs danger" data-act="del-account" data-id="${a.id}">حذف</button>
+      <button class="btn xs outline" data-act="edit-account" data-id="${a.id}">${T("تعديل")}</button>
+      <button class="btn xs danger" data-act="del-account" data-id="${a.id}">${T("حذف")}</button>
     </div>`).join('');
 
   return `
-    <div class="note" style="margin-bottom:12px">الحسابات المستخدمة لتسجيل الدخول. غيّر الأرقام السرية بعد أول استخدام.</div>
+    <div class="note" style="margin-bottom:12px">${T("الحسابات المستخدمة لتسجيل الدخول. غيّر الأرقام السرية بعد أول استخدام")}.</div>
     ${rows}
-    <button class="btn" data-act="add-account">＋ إضافة حساب</button>`;
+    <button class="btn" data-act="add-account">＋ ${T("إضافة حساب")}</button>`;
 }
 
 function settingsMgrHtml() {
   const s = S.state.settings;
   return `
     <form id="settingsForm" class="card">
-      <div class="card-title">إعدادات عامة</div>
-      <div class="field"><label>اسم النظام / النادي</label><input name="appName" value="${esc(s.appName || '')}"></div>
-      <div class="field"><label>العملة</label><input name="currency" value="${esc(s.currency || 'ج.م')}"></div>
-      <div class="field"><label>سعر الجلسة (اختياري)</label><input name="sessionPrice" type="number" min="0" step="0.5" value="${s.sessionPrice || 0}"></div>
+      <div class="card-title">${T("إعدادات عامة")}</div>
+      <div class="field"><label>${T("اسم النظام / النادي")}</label><input name="appName" value="${esc(s.appName || '')}"></div>
+      <div class="field"><label>${T("العملة")}</label><input name="currency" value="${esc(T(s.currency || 'ج.م'))}"></div>
+      <div class="field"><label>${T("سعر الجلسة (اختياري")})</label><input name="sessionPrice" type="number" min="0" step="0.5" value="${s.sessionPrice || 0}"></div>
       <div class="grid2">
-        <div class="field"><label>من تاريخ (للمقارنة)</label><input name="compareFrom" type="date" value="${esc(s.compareFrom || '')}"></div>
-        <div class="field"><label>إلى تاريخ (للمقارنة)</label><input name="compareTo" type="date" value="${esc(s.compareTo || '')}"></div>
+        <div class="field"><label>${T("من تاريخ (للمقارنة")})</label><input name="compareFrom" type="date" value="${esc(s.compareFrom || '')}"></div>
+        <div class="field"><label>${T("إلى تاريخ (للمقارنة")})</label><input name="compareTo" type="date" value="${esc(s.compareTo || '')}"></div>
       </div>
-      <button class="btn" type="submit">حفظ الإعدادات</button>
+      <button class="btn" type="submit">${T("حفظ الإعدادات")}</button>
     </form>
 
     <form id="pinForm" class="card">
-      <div class="card-title">تغيير الرقم السري الخاص بي</div>
-      <div class="field"><label>الرقم السري الحالي</label><input name="oldPin" type="password" inputmode="numeric" required></div>
-      <div class="field"><label>الرقم السري الجديد</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
-      <div class="field"><label>تأكيد الرقم الجديد</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
-      <button class="btn outline" type="submit">تغيير الرقم السري</button>
+      <div class="card-title">${T("تغيير الرقم السري الخاص بي")}</div>
+      <div class="field"><label>${T("الرقم السري الحالي")}</label><input name="oldPin" type="password" inputmode="numeric" required></div>
+      <div class="field"><label>${T("الرقم السري الجديد")}</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
+      <div class="field"><label>${T("تأكيد الرقم الجديد")}</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
+      <button class="btn outline" type="submit">${T("تغيير الرقم السري")}</button>
     </form>
 
     <div class="card">
-      <div class="card-title">باركود فتح التطبيق</div>
+      <div class="card-title">${T("باركود فتح التطبيق")}</div>
       <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-        <img src="${qrImageUrl(appPublicUrl(), 180)}" alt="باركود رابط التطبيق" style="width:180px;height:180px;border-radius:10px;border:1px solid var(--line)">
+        <img src="${qrImageUrl(appPublicUrl(), 180)}" alt="${T("باركود رابط التطبيق")}" style="width:180px;height:180px;border-radius:10px;border:1px solid var(--line)">
         <div>
-          <div class="note" style="margin-bottom:10px">امسح الباركود بكاميرا الموبايل لفتح التطبيق مباشرة من أي شبكة.</div>
-          <a class="btn sm outline" href="${esc(appPublicUrl())}" target="_blank" rel="noopener">فتح الرابط</a>
-          <button class="btn sm" type="button" data-act="open-app-qr">عرض ونسخ الباركود</button>
+          <div class="note" style="margin-bottom:10px">${T("امسح الباركود بكاميرا الموبايل لفتح التطبيق مباشرة من أي شبكة")}.</div>
+          <a class="btn sm outline" href="${esc(appPublicUrl())}" target="_blank" rel="noopener">${T("فتح الرابط")}</a>
+          <button class="btn sm" type="button" data-act="open-app-qr">${T("عرض ونسخ الباركود")}</button>
         </div>
       </div>
     </div>`;
@@ -2363,43 +2374,43 @@ function dataMgrHtml() {
   const to = S.cmpTo || S.state.settings.compareTo || '';
   return `
     <div class="card">
-      <div class="card-title">تصدير ملفات Excel / CSV</div>
+      <div class="card-title">${T("تصدير ملفات")} Excel / CSV</div>
       <div class="row-actions">
-        <button class="btn sm outline" data-act="export" data-what="clients">كل العملاء</button>
-        <button class="btn sm outline" data-act="export" data-what="compare">تقرير المقارنة</button>
-        <button class="btn sm outline" data-act="export" data-what="attendance">سجل الحضور</button>
+        <button class="btn sm outline" data-act="export" data-what="clients">${T("كل العملاء")}</button>
+        <button class="btn sm outline" data-act="export" data-what="compare">${T("تقرير المقارنة")}</button>
+        <button class="btn sm outline" data-act="export" data-what="attendance">${T("سجل الحضور")}</button>
       </div>
-      <div class="note" style="margin-top:10px">الفترة: ${from ? dateValue(fmtShort(from)) : 'الكل'} → ${to ? dateValue(fmtShort(to)) : 'الكل'} (تُعدّل من شاشة المقارنة)</div>
+      <div class="note" style="margin-top:10px">${T("الفترة")}: ${from ? dateValue(fmtShort(from)) : T('الكل')} → ${to ? dateValue(fmtShort(to)) : T('الكل')} (${T("تُعدّل من شاشة المقارنة")})</div>
     </div>
 
     <div class="card">
-      <div class="card-title">النسخ الاحتياطي</div>
+      <div class="card-title">${T("النسخ الاحتياطي")}</div>
       <div class="row-actions" style="margin-bottom:10px">
-        <button class="btn sm" data-act="backup">⬇ تنزيل نسخة احتياطية</button>
-        <label class="btn sm ghost" style="cursor:pointer">⬆ استعادة من ملف
+        <button class="btn sm" data-act="backup">⬇ ${T("تنزيل نسخة احتياطية")}</button>
+        <label class="btn sm ghost" style="cursor:pointer">⬆ ${T("استعادة من ملف")}
           <input type="file" id="restoreFile" accept="application/json,.json" class="hidden">
         </label>
       </div>
-      <div class="note">احتفظ بنسخة احتياطية أسبوعيًا. الاستعادة تستبدل كل البيانات الحالية.</div>
+      <div class="note">${T("احتفظ بنسخة احتياطية أسبوعيًا. الاستعادة تستبدل كل البيانات الحالية")}.</div>
     </div>
 
     <div class="card">
-      <div class="card-title">إحصائيات</div>
-      <div class="kv"><span class="k">عدد العملاء</span><span class="v">${clients().length}</span></div>
-      <div class="kv"><span class="k">عدد الكباتن</span><span class="v">${captains().length}</span></div>
-      <div class="kv"><span class="k">عدد الريسيبشن</span><span class="v">${(S.state.receptionists || []).length}</span></div>
-      <div class="kv"><span class="k">آخر تحديث للبيانات</span><span class="v">${esc((S.state.updatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
-      <div class="kv"><span class="k">رقم النسخة</span><span class="v">${S.state.version}</span></div>
+      <div class="card-title">${T("إحصائيات")}</div>
+      <div class="kv"><span class="k">${T("عدد العملاء")}</span><span class="v">${clients().length}</span></div>
+      <div class="kv"><span class="k">${T("عدد الكباتن")}</span><span class="v">${captains().length}</span></div>
+      <div class="kv"><span class="k">${T("عدد الريسيبشن")}</span><span class="v">${(S.state.receptionists || []).length}</span></div>
+      <div class="kv"><span class="k">${T("آخر تحديث للبيانات")}</span><span class="v">${esc((S.state.updatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
+      <div class="kv"><span class="k">${T("رقم النسخة")}</span><span class="v">${S.state.version}</span></div>
     </div>`;
 }
 
 function deletionLogMgrHtml() {
   const logs = (S.state.deletionLog || []);
-  const typeOptions = ['<option value="">كل الأنواع</option>', '<option value="rotationClient">سجلات الروتيشن</option>'].join('');
+  const typeOptions = [T('<option value="">كل الأنواع</option>'), T('<option value="rotationClient">سجلات الروتيشن</option>')].join('');
   return `
     <div class="card">
-      <div class="card-title">سجل عمليات الحذف</div>
-      <div class="note">يُعرض آخر 200 عملية حذف. متاح للمدير فقط.</div>
+      <div class="card-title">${T("سجل عمليات الحذف")}</div>
+      <div class="note">${T("يُعرض آخر 200 عملية حذف. متاح للمدير فقط")}.</div>
       <div class="toolbar">
         <select class="chip-select" id="deletionLogType">${typeOptions}</select>
       </div>
@@ -2407,58 +2418,58 @@ function deletionLogMgrHtml() {
         <table class="cmp">
           <thead>
             <tr>
-              <th>التاريخ والوقت</th>
-              <th>النوع</th>
-              <th>اسم السجل</th>
-              <th>الكابتن</th>
-              <th>الهاتف</th>
-              <th>تاريخ التوزيع</th>
-              <th>حذف بواسطة</th>
+              <th>${T("التاريخ والوقت")}</th>
+              <th>${T("النوع")}</th>
+              <th>${T("اسم السجل")}</th>
+              <th>${T("الكابتن")}</th>
+              <th>${T("الهاتف")}</th>
+              <th>${T("تاريخ التوزيع")}</th>
+              <th>${T("حذف بواسطة")}</th>
             </tr>
           </thead>
           <tbody>
             ${logs.map((log) => `
               <tr>
                 <td>${dateValue(fmtDate(log.deletedAt))} ${log.deletedAt ? log.deletedAt.slice(11, 16) : ''}</td>
-                <td>${log.type === 'rotationClient' ? 'سجل روتيشن' : esc(log.type)}</td>
+                <td>${log.type === 'rotationClient' ? T('سجل روتيشن') : esc(log.type)}</td>
                 <td>${esc(log.name)}</td>
                 <td>${esc(captainName(log.captainId))}</td>
                 <td dir="ltr">${esc(log.phone || '—')}</td>
                 <td>${log.distributedAt ? dateValue(fmtShort(log.distributedAt)) : '—'}</td>
                 <td>${esc(log.deletedBy)}</td>
               </tr>
-            `).join('') || '<tr><td colspan="7" class="empty">لا توجد عمليات حذف مسجلة</td></tr>'}
+            `).join('') || T('<tr><td colspan="7" class="empty">لا توجد عمليات حذف مسجلة</td></tr>')}
           </tbody>
         </table>
       </div>
       <div class="cmp-cards">
         ${logs.map((log) => `
           <div class="cmp-card">
-            <div class="top"><span class="nm">${esc(log.name) || '—'}</span><span class="badge">${log.type === 'rotationClient' ? 'سجل روتيشن' : esc(log.type)}</span></div>
+            <div class="top"><span class="nm">${esc(log.name) || '—'}</span><span class="badge">${log.type === 'rotationClient' ? T('سجل روتيشن') : esc(log.type)}</span></div>
             <div class="row-sub">${esc(captainName(log.captainId))} · ${esc(log.deletedBy)}</div>
-            <div class="row-sub">الهاتف: ${esc(log.phone || '—')} · التوزيع: ${log.distributedAt ? dateValue(fmtShort(log.distributedAt)) : '—'}</div>
+            <div class="row-sub">${T("الهاتف")}: ${esc(log.phone || '—')} · ${T("التوزيع")}: ${log.distributedAt ? dateValue(fmtShort(log.distributedAt)) : '—'}</div>
             <div class="row-sub" style="color:var(--muted)">${dateValue(fmtDate(log.deletedAt))} ${log.deletedAt ? log.deletedAt.slice(11, 16) : ''}</div>
           </div>
-        `).join('') || '<div class="empty"><div class="big">🗑️</div>لا توجد عمليات حذف مسجلة</div>'}
+        `).join('') || T('<div class="empty"><div class="big">🗑️</div>لا توجد عمليات حذف مسجلة</div>')}
       </div>`;
 }
 
 /* ------------------------------------------------------------------- me */
 const DISCOUNT_DAY_OPTIONS = [
-  { days: 0.25, label: 'ربع يوم' },
-  { days: 0.5, label: 'نصف يوم' },
-  { days: 0.75, label: '3/4 يوم' },
-  { days: 1, label: 'يوم' },
-  { days: 2, label: 'يومين' },
-  { days: 3, label: '3 أيام' },
-  { days: 4, label: '4 أيام' },
-  { days: 5, label: '5 أيام' },
+  { days: 0.25, label: T('ربع يوم') },
+  { days: 0.5, label: T('نصف يوم') },
+  { days: 0.75, label: T('3/4 يوم') },
+  { days: 1, label: T('يوم') },
+  { days: 2, label: T('يومين') },
+  { days: 3, label: T('3 أيام') },
+  { days: 4, label: T('4 أيام') },
+  { days: 5, label: T('5 أيام') },
 ];
 
 function discountPhotoPreviewHtml(photo) {
   if (!photo) return '';
-  return `<img src="${esc(photo)}" alt="صورة الخصم" style="max-width:100%; height:auto;">
-    <button type="button" class="btn xs danger" data-act="discount-photo-remove">حذف الصورة</button>`;
+  return `<img src="${esc(photo)}" alt="${T("صورة الخصم")}" style="max-width:100%; height:auto;">
+    <button type="button" class="btn xs danger" data-act="discount-photo-remove">${T("حذف الصورة")}</button>`;
 }
 
 function discountCardHtml(d, withDelete) {
@@ -2466,15 +2477,15 @@ function discountCardHtml(d, withDelete) {
     <div class="meal-card meal-read-card">
       <div class="meal-card-head">
         <strong>${esc(d.captainName || '')}</strong>
-        <span class="badge red" style="margin-right:auto;">خصم: ${esc(d.daysLabel || '')}</span>
+        <span class="badge red" style="margin-inline-start:auto;">${T("خصم")}: ${esc(discountDaysLabel(d))}</span>
       </div>
       <div class="plan-content meal-read-text">
-        ${d.reason ? esc(d.reason) : '<span class="muted">بدون سبب مكتوب</span>'}
-        <div style="margin-top:6px; font-size:12px; color:var(--muted);">${localDateTime(d.createdAt)}${d.createdBy ? ' · سجله ' + esc(d.createdBy) : ''}</div>
+        ${d.reason ? esc(d.reason) : T('<span class="muted">بدون سبب مكتوب</span>')}
+        <div style="margin-top:6px; font-size:12px; color:var(--muted);">${localDateTime(d.createdAt)}${d.createdBy ? T(' · سجله ') + esc(d.createdBy) : ''}</div>
       </div>
-      ${d.photo ? `<div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(d.photo)}" alt="صورة الخصم"></div>` : ''}
+      ${d.photo ? `<div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(d.photo)}" alt="${T("صورة الخصم")}"></div>` : ''}
       ${withDelete ? `<div style="display:flex; justify-content:flex-end; margin-top:8px;">
-        <button type="button" class="btn xs danger" data-act="discount-delete" data-id="${esc(d.id)}">حذف الخصم</button>
+        <button type="button" class="btn xs danger" data-act="discount-delete" data-id="${esc(d.id)}">${T("حذف الخصم")}</button>
       </div>` : ''}
     </div>`;
 }
@@ -2493,50 +2504,50 @@ function discountsHtml() {
       `<option value="${opt.days}">${esc(opt.label)}</option>`).join('');
     return `
     <div class="card">
-      <div class="card-title">إضافة خصم</div>
+      <div class="card-title">${T("إضافة خصم")}</div>
       <form id="discountsForm">
         <div class="field">
-          <label>الكابتن</label>
+          <label>${T("الكابتن")}</label>
           <select name="captainId" required>
-            <option value="">— اختر الكابتن —</option>
+            <option value="">— ${T("اختر الكابتن")} —</option>
             ${capOpts}
           </select>
         </div>
         <div class="field">
-          <label>الخصم</label>
+          <label>${T("الخصم")}</label>
           <select name="days" required>
-            <option value="">— اختر قيمة الخصم —</option>
+            <option value="">— ${T("اختر قيمة الخصم")} —</option>
             ${dayOpts}
           </select>
         </div>
         <div class="field">
-          <label>سبب الخصم</label>
-          <textarea name="reason" rows="3" maxlength="500" placeholder="اكتب سبب الخصم..."></textarea>
+          <label>${T("سبب الخصم")}</label>
+          <textarea name="reason" rows="3" maxlength="500" placeholder="${T("اكتب سبب الخصم")}..."></textarea>
         </div>
         <div class="field">
-          <label>صورة الخصم</label>
+          <label>${T("صورة الخصم")}</label>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <label class="btn xs outline">📷 رفع صورة
+            <label class="btn xs outline">📷 ${T("رفع صورة")}
               <input type="file" accept="image/*" data-discount-photo style="display:none">
             </label>
-            <label class="btn xs outline">📸 تصوير بالكاميرا
+            <label class="btn xs outline">📸 ${T("تصوير بالكاميرا")}
               <input type="file" accept="image/*" capture="environment" data-discount-photo style="display:none">
             </label>
           </div>
           <input type="hidden" name="photo" value="">
           <div class="result-photo-preview" data-discount-photo-preview></div>
         </div>
-        <button class="btn" id="discountSaveButton" type="submit">حفظ الخصم</button>
+        <button class="btn" id="discountSaveButton" type="submit">${T("حفظ الخصم")}</button>
       </form>
     </div>`;
   })() : '';
   return `
     ${formHtml}
     <div class="card">
-      <div class="card-title">${isMgr ? `الخصومات المسجلة (${list.length})` : `خصوماتي (${list.length})`}</div>
+      <div class="card-title">${isMgr ? `${T("الخصومات المسجلة")} (${list.length})` : `${T("خصوماتي")} (${list.length})`}</div>
       ${list.length
         ? `<div class="meal-list">${list.map((d) => discountCardHtml(d, isMgr)).join('')}</div>`
-        : `<div class="empty">${isMgr ? 'لا توجد خصومات مسجلة' : 'لا توجد خصومات مسجلة عليك'}</div>`}
+        : `<div class="empty">${isMgr ? T('لا توجد خصومات مسجلة') : T('لا توجد خصومات مسجلة عليك')}</div>`}
     </div>`;
 }
 
@@ -2551,26 +2562,35 @@ function meHtml() {
 
     ${myCoach ? `
     <div class="stats" style="grid-template-columns:1fr 1fr">
-      <div class="stat"><div class="n">${mine.length}</div><div class="l">عدد عملائك</div></div>
-      <div class="stat blue"><div class="n">${mine.reduce((s, c) => s + coachCount(c), 0)}</div><div class="l">إجمالي أيام الحضور</div></div>
+      <div class="stat"><div class="n">${mine.length}</div><div class="l">${T("عدد عملائك")}</div></div>
+      <div class="stat blue"><div class="n">${mine.reduce((s, c) => s + coachCount(c), 0)}</div><div class="l">${T("إجمالي أيام الحضور")}</div></div>
     </div>` : ''}
 
     <div class="card">
-      <div class="card-title">الجلسة</div>
-      <div class="kv"><span class="k">الاسم</span><span class="v">${esc(S.me.name)}</span></div>
-      <div class="kv"><span class="k">الصلاحية</span><span class="v">${roleLabel(S.me.role)}</span></div>
-      <div class="kv"><span class="k">آخر مزامنة</span><span class="v">${S.lastSync}</span></div>
+      <div class="card-title">${T("الجلسة")}</div>
+      <div class="kv"><span class="k">${T("الاسم")}</span><span class="v">${esc(S.me.name)}</span></div>
+      <div class="kv"><span class="k">${T("الصلاحية")}</span><span class="v">${roleLabel(S.me.role)}</span></div>
+      <div class="kv"><span class="k">${T("آخر مزامنة")}</span><span class="v">${S.lastSync}</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">${T("اللغة")}</div>
+      <div class="row" style="gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn sm ${window.PT_LANG === 'ar' ? '' : 'outline'}" data-act="lang" data-lang="ar">العربية</button>
+        <button type="button" class="btn sm ${window.PT_LANG === 'en' ? '' : 'outline'}" data-act="lang" data-lang="en">English</button>
+      </div>
+      <div class="muted small" style="margin-top:8px">${T("اختر لغة واجهة التطبيق")}</div>
     </div>
 
     <form id="pinForm" class="card">
-      <div class="card-title">تغيير الرقم السري</div>
-      <div class="field"><label>الرقم السري الحالي</label><input name="oldPin" type="password" inputmode="numeric" required></div>
-      <div class="field"><label>الرقم السري الجديد</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
-      <div class="field"><label>تأكيد الرقم الجديد</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
-      <button class="btn outline" type="submit">تغيير الرقم السري</button>
+      <div class="card-title">${T("تغيير الرقم السري")}</div>
+      <div class="field"><label>${T("الرقم السري الحالي")}</label><input name="oldPin" type="password" inputmode="numeric" required></div>
+      <div class="field"><label>${T("الرقم السري الجديد")}</label><input name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4,10}" required></div>
+      <div class="field"><label>${T("تأكيد الرقم الجديد")}</label><input name="confirmPin" type="password" inputmode="numeric" required></div>
+      <button class="btn outline" type="submit">${T("تغيير الرقم السري")}</button>
     </form>
 
-    <button class="btn danger" data-act="logout">تسجيل الخروج</button>`;
+    <button class="btn danger" data-act="logout">${T("تسجيل الخروج")}</button>`;
 }
 
 /* ------------------------------------------------------------- wiring */
@@ -2585,13 +2605,13 @@ function wireInputs() {
         const list = document.getElementById('list');
         if (!list) return;
         if (S.view === 'home') list.innerHTML = filteredClients().map(rowHtml).join('') ||
-          `<div class="empty"><div class="big">🔍</div>لا يوجد عملاء مطابقون</div>`;
+          `<div class="empty"><div class="big">🔍</div>${T("لا يوجد عملاء مطابقون")}</div>`;
         else list.innerHTML = clients().filter((c) => {
           const term = S.q.trim().toLowerCase();
           if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
           if (!term) return true;
           return (c.name + ' ' + (c.code || '') + ' ' + (c.phone || '')).toLowerCase().indexOf(term) >= 0;
-        }).map(clientCardHtml).join('') || `<div class="empty"><div class="big">👥</div>لا يوجد عملاء</div>`;
+        }).map(clientCardHtml).join('') || `<div class="empty"><div class="big">👥</div>${T("لا يوجد عملاء")}</div>`;
       }, 120);
     });
   }
@@ -2627,12 +2647,12 @@ function wireInputs() {
       const file = input.files && input.files[0];
       if (!file) return;
       if (!file.type || file.type.indexOf('image/') !== 0) {
-        toast('اختر ملف صورة صالحًا', 'err');
+        toast(T('اختر ملف صورة صالحًا'), 'err');
         input.value = '';
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        toast('حجم الصورة أكبر من 15 ميجابايت', 'err');
+        toast(T('حجم الصورة أكبر من 15 ميجابايت'), 'err');
         input.value = '';
         return;
       }
@@ -2646,9 +2666,9 @@ function wireInputs() {
         if (hidden) hidden.value = photo;
         const slot = container.querySelector(`[data-result-photo-preview="${type}"]`);
         if (slot) slot.innerHTML = resultPhotoPreviewHtml(photo, type);
-        toast('تم رفع الصورة', 'ok');
+        toast(T('تم رفع الصورة'), 'ok');
       } catch (e) {
-        toast('تعذر رفع الصورة', 'err');
+        toast(T('تعذر رفع الصورة'), 'err');
         console.error(e);
       } finally {
         input.disabled = false;
@@ -2674,18 +2694,18 @@ function wireInputs() {
       const storedPhoto = plansForm.querySelector('[name="photoAfter"]')?.value ||
         plansForm.querySelector('[name="photoBefore"]')?.value || '';
       if (!file && !storedPhoto) {
-        toast('يرجى رفع صورة أولاً', 'err');
+        toast(T('يرجى رفع صورة أولاً'), 'err');
         return;
       }
       analyzeBtn.disabled = true;
-      showResult('جارٍ تحليل الصورة...', false);
+      showResult(T('جارٍ تحليل الصورة...'), false);
       try {
         let imageData = storedPhoto;
         if (file) {
           imageData = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = (e) => resolve(String(e.target.result || ''));
-            reader.onerror = () => reject(new Error('تعذرت قراءة الصورة'));
+            reader.onerror = () => reject(new Error(T('تعذرت قراءة الصورة')));
             reader.readAsDataURL(file);
           });
         }
@@ -2697,16 +2717,16 @@ function wireInputs() {
         let j = {};
         try { j = await res.json(); } catch (e) { j = {}; }
         if (!res.ok || j.error || !j.result) {
-          throw new Error(j.error || 'لم يتم استخراج نتائج من الصورة');
+          throw new Error(T(j.error || 'لم يتم استخراج نتائج من الصورة'));
         }
         const notes = plansForm.querySelector('[name="resultsNotes"]');
         if (notes) notes.value = j.result;
         showResult(j.result, false);
-        toast('تم تحليل الصورة ووضع النتيجة في ملاحظات النتائج', 'ok');
+        toast(T('تم تحليل الصورة ووضع النتيجة في ملاحظات النتائج'), 'ok');
       } catch (err) {
         console.error(err);
-        showResult(err.message || 'حدث خطأ أثناء التحليل', true);
-        toast(err.message || 'حدث خطأ أثناء التحليل', 'err');
+        showResult(T(err.message || 'حدث خطأ أثناء التحليل'), true);
+        toast(T(err.message || 'حدث خطأ أثناء التحليل'), 'err');
       } finally {
         analyzeBtn.disabled = false;
       }
@@ -2723,7 +2743,7 @@ function wireInputs() {
       const trainingType = trainingTypeSelect ? trainingTypeSelect.value : '';
       const clientId = S.plansClientId || document.getElementById('planClientSelect')?.value || '';
       if (!clientId) {
-        toast('اختر العميل أولاً', 'err');
+        toast(T('اختر العميل أولاً'), 'err');
         return;
       }
       const payload = {
@@ -2749,10 +2769,10 @@ function wireInputs() {
       if (btn) btn.disabled = true;
       try {
         await api('nutritionTraining.save', payload);
-        toast('تم حفظ النظام الغذائي والتدريبي', 'ok');
+        toast(T('تم حفظ النظام الغذائي والتدريبي'), 'ok');
         await refresh();
       } catch (error) {
-        toast(error.message || 'تعذر حفظ النظام الغذائي والتدريبي', 'err');
+        toast(T(error.message || 'تعذر حفظ النظام الغذائي والتدريبي'), 'err');
         if (btn) btn.disabled = false;
       }
     });
@@ -2766,12 +2786,12 @@ function wireInputs() {
       const file = input.files && input.files[0];
       if (!file) return;
       if (!file.type || file.type.indexOf('image/') !== 0) {
-        toast('اختر ملف صورة صالحًا', 'err');
+        toast(T('اختر ملف صورة صالحًا'), 'err');
         input.value = '';
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        toast('حجم الصورة أكبر من 15 ميجابايت', 'err');
+        toast(T('حجم الصورة أكبر من 15 ميجابايت'), 'err');
         input.value = '';
         return;
       }
@@ -2782,9 +2802,9 @@ function wireInputs() {
         if (hidden) hidden.value = photo;
         const slot = discountsForm.querySelector('[data-discount-photo-preview]');
         if (slot) slot.innerHTML = discountPhotoPreviewHtml(photo);
-        toast('تم رفع الصورة', 'ok');
+        toast(T('تم رفع الصورة'), 'ok');
       } catch (e) {
-        toast(e.message || 'تعذر رفع الصورة', 'err');
+        toast(T(e.message || 'تعذر رفع الصورة'), 'err');
         console.error(e);
       } finally {
         input.disabled = false;
@@ -2797,8 +2817,8 @@ function wireInputs() {
       const fd = new FormData(discountsForm);
       const captainId = String(fd.get('captainId') || '');
       const daysRaw = String(fd.get('days') || '');
-      if (!captainId) { toast('اختر الكابتن من القائمة', 'err'); return; }
-      if (!daysRaw) { toast('اختر قيمة الخصم من القائمة', 'err'); return; }
+      if (!captainId) { toast(T('اختر الكابتن من القائمة'), 'err'); return; }
+      if (!daysRaw) { toast(T('اختر قيمة الخصم من القائمة'), 'err'); return; }
       const btn = document.getElementById('discountSaveButton');
       if (btn) btn.disabled = true;
       try {
@@ -2808,10 +2828,10 @@ function wireInputs() {
           reason: String(fd.get('reason') || ''),
           photo: String(fd.get('photo') || ''),
         });
-        toast('تم حفظ الخصم', 'ok');
+        toast(T('تم حفظ الخصم'), 'ok');
         await refresh();
       } catch (error) {
-        toast(error.message || 'تعذر حفظ الخصم', 'err');
+        toast(T(error.message || 'تعذر حفظ الخصم'), 'err');
         if (btn) btn.disabled = false;
       }
     });
@@ -2850,12 +2870,12 @@ function wireInputs() {
       const file = input.files && input.files[0];
       if (!file) return;
       if (!file.type || file.type.indexOf('image/') !== 0) {
-        toast('اختر ملف صورة صالحًا', 'err');
+        toast(T('اختر ملف صورة صالحًا'), 'err');
         input.value = '';
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        toast('حجم الصورة أكبر من 15 ميجابايت. اختر صورة أصغر', 'err');
+        toast(T('حجم الصورة أكبر من 15 ميجابايت. اختر صورة أصغر'), 'err');
         input.value = '';
         return;
       }
@@ -2870,9 +2890,9 @@ function wireInputs() {
           const slot = card.querySelector('.meal-photo-preview-slot');
           if (slot) slot.innerHTML = mealPhotoPreviewHtml(photo, index);
         }
-        toast('تم إرفاق صورة الوجبة', 'ok');
+        toast(T('تم إرفاق صورة الوجبة'), 'ok');
       } catch (error) {
-        toast(error.message || 'تعذر تجهيز الصورة', 'err');
+        toast(T(error.message || 'تعذر تجهيز الصورة'), 'err');
       } finally {
         input.disabled = false;
         input.value = '';
@@ -2889,7 +2909,7 @@ function wireInputs() {
     const photoInput = floorForm.querySelector('#floorPhoto');
     const saveButton = floorForm.querySelector('#floorSaveButton');
     floorDate.addEventListener('change', () => {
-      if (S.floorDirty && !confirm('لديك تغييرات غير محفوظة. هل تريد تجاهلها وتغيير التاريخ؟')) {
+      if (S.floorDirty && !confirm(T('لديك تغييرات غير محفوظة. هل تريد تجاهلها وتغيير التاريخ؟'))) {
         render();
         return;
       }
@@ -2905,12 +2925,12 @@ function wireInputs() {
       const file = photoInput.files && photoInput.files[0];
       if (!file) return;
       if (!file.type || file.type.indexOf('image/') !== 0) {
-        toast('اختر ملف صورة صالحًا', 'err');
+        toast(T('اختر ملف صورة صالحًا'), 'err');
         photoInput.value = '';
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        toast('حجم الصورة أكبر من 15 ميجابايت. اختر صورة أصغر', 'err');
+        toast(T('حجم الصورة أكبر من 15 ميجابايت. اختر صورة أصغر'), 'err');
         photoInput.value = '';
         return;
       }
@@ -2920,10 +2940,10 @@ function wireInputs() {
       try {
         S.floorForm.photo = await compressFloorPhoto(file);
         S.floorDirty = true;
-        toast('تم تجهيز الصورة وإرفاقها بالتقرير', 'ok');
+        toast(T('تم تجهيز الصورة وإرفاقها بالتقرير'), 'ok');
       } catch (error) {
         photoInput.value = '';
-        toast(error.message || 'تعذر تجهيز الصورة', 'err');
+        toast(T(error.message || 'تعذر تجهيز الصورة'), 'err');
       } finally {
         if (S.view === 'floor') render();
       }
@@ -2932,11 +2952,11 @@ function wireInputs() {
       event.preventDefault();
       captureFloorForm();
       if (!S.floorForm.shiftStart || !S.floorForm.shiftEnd) {
-        toast('اختر وقت بداية ونهاية الشيفت', 'err');
+        toast(T('اختر وقت بداية ونهاية الشيفت'), 'err');
         return;
       }
       if (S.floorForm.items.some((item) => !FLOOR_STATUSES.some((status) => status.id === item.status))) {
-        toast('سجّل نتيجة كل مهام الفلور قبل الحفظ', 'err');
+        toast(T('سجّل نتيجة كل مهام الفلور قبل الحفظ'), 'err');
         const missing = S.floorForm.items.findIndex((item) => !item.status);
         const row = floorForm.querySelectorAll('.floor-task')[missing];
         if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2946,10 +2966,10 @@ function wireInputs() {
       try {
         await api('floorReport.save', S.floorForm);
         S.floorDirty = false;
-        toast('تم حفظ تقرير الشيفت', 'ok');
+        toast(T('تم حفظ تقرير الشيفت'), 'ok');
         await loadFloorScreen();
       } catch (error) {
-        toast(error.message || 'تعذر حفظ تقرير الشيفت', 'err');
+        toast(T(error.message || 'تعذر حفظ تقرير الشيفت'), 'err');
         saveButton.disabled = false;
       }
     });
@@ -3007,34 +3027,34 @@ function wireInputs() {
         compareTo: sf.compareTo.value,
       });
       await refresh();
-      toast('تم حفظ الإعدادات', 'ok');
-    } catch (err) { toast(err.message, 'err'); }
+      toast(T('تم حفظ الإعدادات'), 'ok');
+    } catch (err) { toast(T(err.message), 'err'); }
   });
 
   const pf = document.getElementById('pinForm');
   if (pf) pf.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (pf.newPin.value !== pf.confirmPin.value) { toast('تأكيد الرقم غير مطابق', 'err'); return; }
+    if (pf.newPin.value !== pf.confirmPin.value) { toast(T('تأكيد الرقم غير مطابق'), 'err'); return; }
     try {
       await api('account.changePin', { oldPin: pf.oldPin.value, newPin: pf.newPin.value });
-      toast('تم تغيير الرقم السري', 'ok');
+      toast(T('تم تغيير الرقم السري'), 'ok');
       pf.reset();
-    } catch (err) { toast(err.message, 'err'); }
+    } catch (err) { toast(T(err.message), 'err'); }
   });
 
   const restore = document.getElementById('restoreFile');
   if (restore) restore.addEventListener('change', async () => {
     const file = restore.files[0];
     if (!file) return;
-    if (!confirm('استعادة هذه النسخة ستستبدل كل البيانات الحالية. هل أنت متأكد؟')) { restore.value = ''; return; }
+    if (!confirm(T('استعادة هذه النسخة ستستبدل كل البيانات الحالية. هل أنت متأكد؟'))) { restore.value = ''; return; }
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
       await api('db.restore', { db: parsed });
       await refresh();
-      toast('تمت الاستعادة بنجاح', 'ok');
+      toast(T('تمت الاستعادة بنجاح'), 'ok');
     } catch (err) {
-      toast(err.message || 'ملف غير صالح', 'err');
+      toast(T(err.message || 'ملف غير صالح'), 'err');
     }
     restore.value = '';
   });
@@ -3049,8 +3069,8 @@ function openModal(title, bodyHtml, onSubmit) {
       <h3>${title}</h3>
       <form id="modalForm">${bodyHtml}
         <div class="m-actions">
-          <button class="btn" type="submit">حفظ</button>
-          <button class="btn ghost" type="button" data-x="cancel">إلغاء</button>
+          <button class="btn" type="submit">${T("حفظ")}</button>
+          <button class="btn ghost" type="button" data-x="cancel">${T("إلغاء")}</button>
         </div>
       </form>
     </div>`;
@@ -3069,7 +3089,7 @@ function openModal(title, bodyHtml, onSubmit) {
       const ok = await onSubmit(new FormData(form), form);
       if (ok !== false) close();
     } catch (err) {
-      toast(err.message, 'err');
+      toast(T(err.message), 'err');
       btn.disabled = false;
     }
   });
@@ -3082,28 +3102,28 @@ function clientFormBody(c, forCoach) {
     `<option value="${x.id}" ${c && c.captainId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   const isMgr = S.me.role === 'manager';
   return `
-    <div class="field"><label>اسم العميل *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
-    <div class="field"><label>رقم الهاتف${c ? '' : ' *'}</label><input name="phone" type="tel" inputmode="tel" value="${esc(c ? (c.phone || '') : '')}" ${c ? '' : 'required'}></div>
+    <div class="field"><label>${T("اسم العميل")} *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
+    <div class="field"><label>${T("رقم الهاتف")}${c ? '' : ' *'}</label><input name="phone" type="tel" inputmode="tel" value="${esc(c ? (c.phone || '') : '')}" ${c ? '' : 'required'}></div>
     <div class="grid2">
-      <div class="field"><label>الكود / الرقم</label><input name="code" value="${esc(c ? c.code : '')}"></div>
-      ${forCoach ? `<div class="field"><label>الكابتن</label><input value="${esc(captainName(S.me.refId))}" disabled></div>`
-      : `<div class="field"><label>الكابتن</label><select name="captainId" ${c ? '' : 'required'}><option value="" ${!c || !c.captainId ? 'selected' : ''}>${c ? '— بدون —' : 'اختر الكابتن'}</option>${capOpts}</select></div>`}
+      <div class="field"><label>${T("الكود / الرقم")}</label><input name="code" value="${esc(c ? c.code : '')}"></div>
+      ${forCoach ? `<div class="field"><label>${T("الكابتن")}</label><input value="${esc(captainName(S.me.refId))}" disabled></div>`
+      : `<div class="field"><label>${T("الكابتن")}</label><select name="captainId" ${c ? '' : 'required'}><option value="" ${!c || !c.captainId ? 'selected' : ''}>${c ? T('— بدون —') : T('اختر الكابتن')}</option>${capOpts}</select></div>`}
     </div>
-    ${!c && !forCoach ? '<div class="note">اختر كابتن العميل يدويًا.</div>' : ''}
+    ${!c && !forCoach ? T('<div class="note">اختر كابتن العميل يدويًا.</div>') : ''}
     <div class="grid2">
-      <div class="field"><label>تاريخ الاشتراك</label><input name="subStart" type="date" value="${esc(c ? c.subStart : '')}"></div>
-      <div class="field"><label>تاريخ الانتهاء</label><input name="subEnd" type="date" value="${esc(c ? c.subEnd : '')}"></div>
+      <div class="field"><label>${T("تاريخ الاشتراك")}</label><input name="subStart" type="date" value="${esc(c ? c.subStart : '')}"></div>
+      <div class="field"><label>${T("تاريخ الانتهاء")}</label><input name="subEnd" type="date" value="${esc(c ? c.subEnd : '')}"></div>
     </div>
     <div class="grid2">
-      <div class="field"><label>عدد الجلسات</label><input name="sessions" type="number" min="0" value="${c ? (c.sessions || 0) : 0}"></div>
+      <div class="field"><label>${T("عدد الجلسات")}</label><input name="sessions" type="number" min="0" value="${c ? (c.sessions || 0) : 0}"></div>
       ${S.me.role === 'manager' ? `
-      <div class="field"><label>الإجمالي</label><input name="total" type="number" min="0" step="0.5" value="${c ? (c.total || 0) : 0}"></div>` : ''}
+      <div class="field"><label>${T("الإجمالي")}</label><input name="total" type="number" min="0" step="0.5" value="${c ? (c.total || 0) : 0}"></div>` : ''}
     </div>
     ${S.me.role === 'manager' ? `
-    <div class="field"><label>المدفوع</label><input name="paid" type="number" min="0" step="0.5" value="${c ? (c.paid || 0) : 0}"></div>` : ''}
-    <div class="field"><label>ملاحظات</label><textarea name="notes">${esc(c ? c.notes : '')}</textarea></div>
+    <div class="field"><label>${T("المدفوع")}</label><input name="paid" type="number" min="0" step="0.5" value="${c ? (c.paid || 0) : 0}"></div>` : ''}
+    <div class="field"><label>${T("ملاحظات")}</label><textarea name="notes">${esc(c ? c.notes : '')}</textarea></div>
     ${isMgr ? `<input type="hidden" name="_hasActive" value="1">
-    <div class="field"><label><input type="checkbox" name="active" style="width:auto" ${!c || c.active !== false ? 'checked' : ''}> العميل نشط</label></div>` : ''}`;
+    <div class="field"><label><input type="checkbox" name="active" style="width:auto" ${!c || c.active !== false ? 'checked' : ''}> ${T("العميل نشط")}</label></div>` : ''}`;
 }
 
 function clientPayload(fd) {
@@ -3134,9 +3154,11 @@ root.addEventListener('click', async (e) => {
 
     if (act === 'nav') { go(t.dataset.view); return; }
 
-    if (act === 'refresh') { await refresh(); toast('تم التحديث', 'ok'); return; }
+    if (act === 'refresh') { await refresh(); toast(T('تم التحديث'), 'ok'); return; }
 
     if (act === 'logout') { await doLogout(false); return; }
+
+    if (act === 'lang') { setPtLang(t.dataset.lang); return; }
 
     if (act === 'side') { S.side = t.dataset.side; render(); return; }
 
@@ -3155,20 +3177,20 @@ root.addEventListener('click', async (e) => {
     if (act === 'rotation-clear-all') {
       const n = rotationClients().length;
       if (!n) return;
-      if (!confirm('سيتم حذف كل عملاء الروتيشن (' + n + ') نهائياً. قائمة العملاء الأساسية لن تتأثر. متابعة؟')) return;
+      if (!confirm(T('سيتم حذف كل عملاء الروتيشن (') + n + T(') نهائياً. قائمة العملاء الأساسية لن تتأثر. متابعة؟'))) return;
       await api('rotationClient.clearAll', {});
       await refresh();
-      toast('تم تفريغ قائمة الروتيشن', 'ok');
+      toast(T('تم تفريغ قائمة الروتيشن'), 'ok');
       return;
     }
 
     if (act === 'del-rotation-client') {
       const client = rotationClients().find((item) => item.id === t.dataset.id);
       if (!client) return;
-      if (!confirm('حذف عميل الروتيشن "' + client.name + '" نهائياً؟')) return;
+      if (!confirm(T('حذف عميل الروتيشن "') + client.name + T('" نهائياً؟'))) return;
       await api('rotationClient.delete', { id: client.id });
       await refresh();
-      toast('تم حذف عميل الروتيشن', 'ok');
+      toast(T('تم حذف عميل الروتيشن'), 'ok');
       return;
     }
 
@@ -3179,7 +3201,7 @@ root.addEventListener('click', async (e) => {
       }));
       await api('rotation.update', { captains });
       await refresh();
-      toast('تم حفظ قائمة الروتيشن', 'ok');
+      toast(T('تم حفظ قائمة الروتيشن'), 'ok');
       return;
     }
 
@@ -3230,17 +3252,17 @@ root.addEventListener('click', async (e) => {
       const kind = t.dataset.photoKind || '';
       const target = clients().find((x) => x.id === clientId);
       if (!target) return;
-      const label = kind === 'meal' ? 'صورة الوجبة' : 'صورة ' + resultPhotoKindLabel(kind);
-      if (!confirm('حذف ' + label + ' نهائيًا من نظام العميل "' + target.name + '"؟')) return;
+      const label = kind === 'meal' ? T('صورة الوجبة') : T('صورة ') + resultPhotoKindLabel(kind);
+      if (!confirm(T('حذف ') + label + T(' نهائيًا من نظام العميل "') + target.name + T('"؟'))) return;
       const payload = { clientId, photoType: kind };
       if (kind === 'meal') payload.mealIndex = Number(t.dataset.mealIndex);
       t.disabled = true;
       try {
         await api('nutritionTraining.deletePhoto', payload);
         await refresh();
-        toast('تم حذف الصورة', 'ok');
+        toast(T('تم حذف الصورة'), 'ok');
       } catch (err) {
-        toast(err.message || 'تعذر حذف الصورة', 'err');
+        toast(T(err.message || 'تعذر حذف الصورة'), 'err');
         t.disabled = false;
       }
       return;
@@ -3270,17 +3292,17 @@ root.addEventListener('click', async (e) => {
       t.classList.add('on');
       await api('attendance.set', { clientId: id, side: mySide(), date: S.date, present });
       await refresh(true);
-      toast(present ? 'تم تسجيل الحضور · ' + c.name : 'تم إلغاء الحضور · ' + c.name, present ? 'ok' : '');
+      toast(present ? T('تم تسجيل الحضور · ') + c.name : T('تم إلغاء الحضور · ') + c.name, present ? 'ok' : '');
       return;
     }
 
     if (act === 'bulk') {
       const present = t.dataset.v === '1';
       const ids = filteredClients().map((c) => c.id);
-      if (!ids.length) { toast('لا يوجد عملاء', 'err'); return; }
+      if (!ids.length) { toast(T('لا يوجد عملاء'), 'err'); return; }
       const j = await api('attendance.bulk', { side: mySide(), date: S.date, present, clientIds: ids });
       await refresh(true);
-      toast((present ? 'تم تسجيل ' : 'تم إلغاء ') + j.changed + ' عميل', 'ok');
+      toast((present ? T('تم تسجيل ') : T('تم إلغاء ')) + j.changed + T(' عميل'), 'ok');
       return;
     }
 
@@ -3294,16 +3316,16 @@ root.addEventListener('click', async (e) => {
       const present = !datesOf(c).includes(date);
       await api('attendance.set', { clientId: id, side: mySide(), date, present });
       await refresh(true);
-      toast(present ? 'تم التسجيل ' + fmtDayMonth(date) : 'تم الحذف ' + fmtDayMonth(date), present ? 'ok' : '');
+      toast(present ? T('تم التسجيل ') + fmtDayMonth(date) : T('تم الحذف ') + fmtDayMonth(date), present ? 'ok' : '');
       return;
     }
 
     if (act === 'add-att') {
       const date = document.getElementById('attDate').value;
-      if (!date) { toast('اختر التاريخ', 'err'); return; }
+      if (!date) { toast(T('اختر التاريخ'), 'err'); return; }
       await api('attendance.set', { clientId: t.dataset.id, side: mySide(), date, present: true });
       await refresh(true);
-      toast('تم تسجيل الحضور ' + fmtDayMonth(date), 'ok');
+      toast(T('تم تسجيل الحضور ') + fmtDayMonth(date), 'ok');
       return;
     }
 
@@ -3311,7 +3333,7 @@ root.addEventListener('click', async (e) => {
       e.stopPropagation();
       await api('attendance.set', { clientId: t.dataset.id, side: t.dataset.side, date: t.dataset.date, present: false });
       await refresh(true);
-      toast('تم حذف التاريخ', '');
+      toast(T('تم حذف التاريخ'), '');
       return;
     }
 
@@ -3330,26 +3352,26 @@ root.addEventListener('click', async (e) => {
     if (act === 'delete-plan') {
       const target = clients().find((x) => x.id === t.dataset.id);
       if (!target) return;
-      if (!target.nutritionTraining) { toast('لا يوجد نظام محفوظ لهذا العميل', 'err'); return; }
-      if (!confirm('حذف النظام الغذائي والتدريبي الخاص بالعميل "' + target.name + '" نهائيًا؟')) return;
+      if (!target.nutritionTraining) { toast(T('لا يوجد نظام محفوظ لهذا العميل'), 'err'); return; }
+      if (!confirm(T('حذف النظام الغذائي والتدريبي الخاص بالعميل "') + target.name + T('" نهائيًا؟'))) return;
       try {
         await api('nutritionTraining.delete', { clientId: target.id });
         await refresh();
-        toast('تم حذف النظام الغذائي والتدريبي', 'ok');
+        toast(T('تم حذف النظام الغذائي والتدريبي'), 'ok');
       } catch (err) {
-        toast(err.message || 'تعذر حذف النظام', 'err');
+        toast(T(err.message || 'تعذر حذف النظام'), 'err');
       }
       return;
     }
 
     if (act === 'discount-delete') {
-      if (!confirm('حذف هذا الخصم نهائيًا؟')) return;
+      if (!confirm(T('حذف هذا الخصم نهائيًا؟'))) return;
       try {
         await api('discount.delete', { id: t.dataset.id });
         await refresh();
-        toast('تم حذف الخصم', 'ok');
+        toast(T('تم حذف الخصم'), 'ok');
       } catch (err) {
-        toast(err.message || 'تعذر حذف الخصم', 'err');
+        toast(T(err.message || 'تعذر حذف الخصم'), 'err');
       }
       return;
     }
@@ -3379,37 +3401,37 @@ root.addEventListener('click', async (e) => {
     if (act === 'del-client') {
       const c = clients().find((x) => x.id === t.dataset.id);
       if (!c) return;
-      if (!confirm('حذف العميل "' + c.name + '" نهائياً؟')) return;
+      if (!confirm(T('حذف العميل "') + c.name + T('" نهائياً؟'))) return;
       await api('client.delete', { id: c.id });
       await refresh();
-      toast('تم الحذف', 'ok');
+      toast(T('تم الحذف'), 'ok');
       return;
     }
 
     if (act === 'add-captain') { openCaptainModal(null); return; }
     if (act === 'edit-captain') { openCaptainModal(captains().find((x) => x.id === t.dataset.id)); return; }
     if (act === 'del-captain') {
-      if (!confirm('حذف هذا الكابتن؟')) return;
-      try { await api('captain.delete', { id: t.dataset.id }); await refresh(); toast('تم الحذف', 'ok'); }
-      catch (err) { toast(err.message, 'err'); }
+      if (!confirm(T('حذف هذا الكابتن؟'))) return;
+      try { await api('captain.delete', { id: t.dataset.id }); await refresh(); toast(T('تم الحذف'), 'ok'); }
+      catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
     if (act === 'add-rec') { openRecModal(null); return; }
     if (act === 'edit-rec') { openRecModal((S.state.receptionists || []).find((x) => x.id === t.dataset.id)); return; }
     if (act === 'del-rec') {
-      if (!confirm('حذف هذا الموظف؟')) return;
-      try { await api('receptionist.delete', { id: t.dataset.id }); await refresh(); toast('تم الحذف', 'ok'); }
-      catch (err) { toast(err.message, 'err'); }
+      if (!confirm(T('حذف هذا الموظف؟'))) return;
+      try { await api('receptionist.delete', { id: t.dataset.id }); await refresh(); toast(T('تم الحذف'), 'ok'); }
+      catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
     if (act === 'add-account') { openAccountModal(null); return; }
     if (act === 'edit-account') { openAccountModal((S.state.accounts || []).find((x) => x.id === t.dataset.id)); return; }
     if (act === 'del-account') {
-      if (!confirm('حذف هذا الحساب؟')) return;
-      try { await api('account.delete', { id: t.dataset.id }); await refresh(); toast('تم الحذف', 'ok'); }
-      catch (err) { toast(err.message, 'err'); }
+      if (!confirm(T('حذف هذا الحساب؟'))) return;
+      try { await api('account.delete', { id: t.dataset.id }); await refresh(); toast(T('تم الحذف'), 'ok'); }
+      catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
@@ -3431,7 +3453,7 @@ root.addEventListener('click', async (e) => {
       return;
     }
   } catch (err) {
-    toast(err.message || 'خطأ', 'err');
+    toast(T(err.message || 'خطأ'), 'err');
   }
 });
 
@@ -3442,26 +3464,26 @@ function rotationClientFormBody(client) {
   const captainOptions = captains().map((captain) =>
     `<option value="${esc(captain.id)}" ${client && client.captainId === captain.id ? 'selected' : ''}>${esc(captain.name)}</option>`).join('');
   return `
-    <div class="field"><label>اسم عميل الروتيشن *</label><input name="name" value="${esc(client ? client.name : '')}" required></div>
-    <div class="field"><label>رقم الهاتف${!client || client.phone ? ' *' : ''}</label><input name="phone" type="tel" inputmode="tel" value="${esc(client ? (client.phone || '') : '')}" ${!client || client.phone ? 'required' : ''}></div>
-    <div class="field"><label>الكابتن</label>
+    <div class="field"><label>${T("اسم عميل الروتيشن")} *</label><input name="name" value="${esc(client ? client.name : '')}" required></div>
+    <div class="field"><label>${T("رقم الهاتف")}${!client || client.phone ? ' *' : ''}</label><input name="phone" type="tel" inputmode="tel" value="${esc(client ? (client.phone || '') : '')}" ${!client || client.phone ? 'required' : ''}></div>
+    <div class="field"><label>${T("الكابتن")}</label>
       <select name="captainId" ${client ? '' : 'required'}>
         ${client
-          ? `<option value="" ${client.captainId ? '' : 'selected'}>— بدون كابتن —</option>`
-          : '<option value="auto" selected>توزيع تلقائي حسب الروتيشن</option>'}
+          ? `<option value="" ${client.captainId ? '' : 'selected'}>— ${T("بدون كابتن")} —</option>`
+          : T('<option value="auto" selected>توزيع تلقائي حسب الروتيشن</option>')}
         ${captainOptions}
       </select>
     </div>
-    <div class="field"><label>تاريخ التوزيع *</label><input name="distributedAt" type="date" value="${esc(client ? (client.distributedAt || '') : todayStr())}" required></div>
+    <div class="field"><label>${T("تاريخ التوزيع")} *</label><input name="distributedAt" type="date" value="${esc(client ? (client.distributedAt || '') : todayStr())}" required></div>
     <div class="note">${client
-      ? 'هذا السجل خاص بالروتيشن فقط؛ تعديله لا يؤثر على أي سجل آخر.'
-      : 'سيُحفظ هذا السجل ضمن سجلات الروتيشن فقط.'}</div>`;
+      ? T('هذا السجل خاص بالروتيشن فقط؛ تعديله لا يؤثر على أي سجل آخر.')
+      : T('سيُحفظ هذا السجل ضمن سجلات الروتيشن فقط.')}</div>`;
 }
 
 function openRotationClientModal(client) {
   if (!client && S.me.role !== 'manager') return;
   const isEdit = !!client;
-  openModal(isEdit ? 'تعديل عميل الروتيشن' : 'إضافة عميل للروتيشن',
+  openModal(isEdit ? T('تعديل عميل الروتيشن') : T('إضافة عميل للروتيشن'),
     rotationClientFormBody(client),
     async (fd) => {
       const data = {
@@ -3473,7 +3495,7 @@ function openRotationClientModal(client) {
       if (isEdit) data.id = client.id;
       await api('rotationClient.save', data);
       await refresh();
-      toast(isEdit ? 'تم تعديل سجل الروتيشن فقط' : 'تمت الإضافة إلى الروتيشن فقط', 'ok');
+      toast(isEdit ? T('تم تعديل سجل الروتيشن فقط') : T('تمت الإضافة إلى الروتيشن فقط'), 'ok');
       return true;
     });
 }
@@ -3481,7 +3503,7 @@ function openRotationClientModal(client) {
 function openClientModal(c) {
   const forCoach = S.me.role === 'coach';
   const isEdit = !!c;
-  openModal(isEdit ? 'تعديل بيانات العميل' : 'إضافة عميل جديد',
+  openModal(isEdit ? T('تعديل بيانات العميل') : T('إضافة عميل جديد'),
     clientFormBody(c, forCoach),
     async (fd) => {
       const data = clientPayload(fd);
@@ -3489,17 +3511,17 @@ function openClientModal(c) {
       if (forCoach) delete data.captainId;
       await api('client.save', data);
       await refresh();
-      toast(isEdit ? 'تم الحفظ' : 'تمت إضافة العميل', 'ok');
+      toast(isEdit ? T('تم الحفظ') : T('تمت إضافة العميل'), 'ok');
       return true;
     });
 }
 
 function openMoneyModal(c) {
   if (!c) return;
-  openModal('المبالغ — ' + esc(c.name), `
-    <div class="field"><label>الإجمالي (المطلوب)</label><input name="total" type="number" min="0" step="0.5" value="${c.total || 0}"></div>
-    <div class="field"><label>المدفوع</label><input name="paid" type="number" min="0" step="0.5" value="${c.paid || 0}"></div>
-    <div class="note">المتبقي يُحسب تلقائيًا: الإجمالي − المدفوع</div>`,
+  openModal(T('المبالغ — ') + esc(c.name), `
+    <div class="field"><label>${T("الإجمالي (المطلوب")})</label><input name="total" type="number" min="0" step="0.5" value="${c.total || 0}"></div>
+    <div class="field"><label>${T("المدفوع")}</label><input name="paid" type="number" min="0" step="0.5" value="${c.paid || 0}"></div>
+    <div class="note">${T("المتبقي يُحسب تلقائيًا: الإجمالي")} − ${T("المدفوع")}</div>`,
     async (fd) => {
       await api('client.save', {
         id: c.id, name: c.name, code: c.code, captainId: c.captainId,
@@ -3508,17 +3530,17 @@ function openMoneyModal(c) {
         _moneyOnly: true,
       });
       await refresh();
-      toast('تم حفظ المبالغ', 'ok');
+      toast(T('تم حفظ المبالغ'), 'ok');
       return true;
     });
 }
 
 function openCaptainModal(c) {
   const isEdit = !!c;
-  openModal(isEdit ? 'تعديل كابتن' : 'إضافة كابتن', `
-    <div class="field"><label>الاسم *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
-    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${c.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}
-    ${isEdit ? '' : '<div class="note">سيُنشأ حساب دخول تلقائيًا للكابتن برقم سري 1111 (يمكن تغييره من الحسابات)</div>'}`,
+  openModal(isEdit ? T('تعديل كابتن') : T('إضافة كابتن'), `
+    <div class="field"><label>${T("الاسم")} *</label><input name="name" value="${esc(c ? c.name : '')}" required></div>
+    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${c.active !== false ? 'checked' : ''}> ${T("نشط")}</label></div>` : ''}
+    ${isEdit ? '' : T('<div class="note">سيُنشأ حساب دخول تلقائيًا للكابتن برقم سري 1111 (يمكن تغييره من الحسابات)</div>')}`,
     async (fd) => {
       const data = {
         name: fd.get('name'),
@@ -3527,23 +3549,23 @@ function openCaptainModal(c) {
       if (isEdit) data.id = c.id;
       await api('captain.save', data);
       await refresh();
-      toast('تم الحفظ', 'ok');
+      toast(T('تم الحفظ'), 'ok');
       return true;
     });
 }
 
 function openRecModal(r) {
   const isEdit = !!r;
-  openModal(isEdit ? 'تعديل موظف ريسيبشن' : 'إضافة موظف ريسيبشن', `
-    <div class="field"><label>الاسم *</label><input name="name" value="${esc(r ? r.name : '')}" required></div>
-    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${r.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}
-    ${isEdit ? '' : '<div class="note">سيُنشأ حساب دخول تلقائيًا برقم سري 2222 (يمكن تغييره من الحسابات)</div>'}`,
+  openModal(isEdit ? T('تعديل موظف ريسيبشن') : T('إضافة موظف ريسيبشن'), `
+    <div class="field"><label>${T("الاسم")} *</label><input name="name" value="${esc(r ? r.name : '')}" required></div>
+    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${r.active !== false ? 'checked' : ''}> ${T("نشط")}</label></div>` : ''}
+    ${isEdit ? '' : T('<div class="note">سيُنشأ حساب دخول تلقائيًا برقم سري 2222 (يمكن تغييره من الحسابات)</div>')}`,
     async (fd) => {
       const data = { name: fd.get('name'), active: isEdit ? (fd.get('active') !== null) : true };
       if (isEdit) data.id = r.id;
       await api('receptionist.save', data);
       await refresh();
-      toast('تم الحفظ', 'ok');
+      toast(T('تم الحفظ'), 'ok');
       return true;
     });
 }
@@ -3551,27 +3573,27 @@ function openRecModal(r) {
 function openAccountModal(a) {
   const isEdit = !!a;
   const refList = (arr, label, sel) =>
-    `<option value="">— بدون —</option>` + arr.map((x) =>
+    `<option value="">— ${T("بدون")} —</option>` + arr.map((x) =>
       `<option value="${x.id}" ${sel === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
 
-  openModal(isEdit ? 'تعديل حساب' : 'إضافة حساب', `
-    <div class="field"><label>الاسم *</label><input name="name" value="${esc(a ? a.name : '')}" required></div>
-    <div class="field"><label>الصلاحية *</label>
+  openModal(isEdit ? T('تعديل حساب') : T('إضافة حساب'), `
+    <div class="field"><label>${T("الاسم")} *</label><input name="name" value="${esc(a ? a.name : '')}" required></div>
+    <div class="field"><label>${T("الصلاحية")} *</label>
       <select name="role" id="accRole">
         ${['manager', 'coach', 'reception'].map((r) =>
     `<option value="${r}" ${a && a.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
       </select>
     </div>
-    <div class="field"><label>المرتبط بـ</label>
+    <div class="field"><label>${T("المرتبط بـ")}</label>
       <select name="refId" id="accRef">
-        ${refList(captains(), 'كابتن', a ? a.refId : '')}
+        ${refList(captains(), T('كابتن'), a ? a.refId : '')}
       </select>
-      <div class="hint">اختر الكابتن أو موظف الريسيبشن المرتبط بهذا الحساب</div>
+      <div class="hint">${T("اختر الكابتن أو موظف الريسيبشن المرتبط بهذا الحساب")}</div>
     </div>
-    <div class="field"><label>${isEdit ? 'رقم سري جديد (اتركه فارغًا للإبقاء)' : 'الرقم السري *'}</label>
-      <input name="pin" type="text" inputmode="numeric" ${isEdit ? '' : 'required'} placeholder="${isEdit ? '••••' : '4-10 أرقام'}">
+    <div class="field"><label>${isEdit ? T('رقم سري جديد (اتركه فارغًا للإبقاء)') : T('الرقم السري *')}</label>
+      <input name="pin" type="text" inputmode="numeric" ${isEdit ? '' : 'required'} placeholder="${isEdit ? '••••' : T('4-10 أرقام')}">
     </div>
-    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${a.active !== false ? 'checked' : ''}> نشط</label></div>` : ''}`,
+    ${isEdit ? `<div class="field"><label><input type="checkbox" name="active" style="width:auto" ${a.active !== false ? 'checked' : ''}> ${T("نشط")}</label></div>` : ''}`,
     async (fd) => {
       const data = {
         name: fd.get('name'), role: fd.get('role'), refId: fd.get('refId') || '',
@@ -3580,7 +3602,7 @@ function openAccountModal(a) {
       if (isEdit) data.id = a.id;
       await api('account.save', data);
       await refresh();
-      toast('تم الحفظ', 'ok');
+      toast(T('تم الحفظ'), 'ok');
       return true;
     });
 
@@ -3592,7 +3614,7 @@ function openAccountModal(a) {
       const r = roleSel.value;
       const cur = refSel.value;
       const arr = r === 'coach' ? captains() : r === 'reception' ? (S.state.receptionists || []) : [];
-      refSel.innerHTML = `<option value="">— بدون —</option>` + arr.map((x) =>
+      refSel.innerHTML = `<option value="">— ${T("بدون")} —</option>` + arr.map((x) =>
         `<option value="${x.id}" ${cur === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
       refSel.disabled = r === 'manager';
     });
@@ -3613,7 +3635,7 @@ async function boot() {
   if (S.pendingClientId) {
     try {
       const r = await fetch('/api/public/client?id=' + encodeURIComponent(S.pendingClientId));
-      if (!r.ok) throw new Error('العميل غير موجود');
+      if (!r.ok) throw new Error(T('العميل غير موجود'));
       S.publicClient = await r.json();
       S.pendingClientId = '';
       renderPublicClient();
@@ -3621,7 +3643,7 @@ async function boot() {
     } catch (e) {
       S.pendingClientId = '';
       S.publicClient = null;
-      root.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="empty"><div class="big">😕</div>${esc(e.message || 'العميل غير موجود')}</div></div></div>`;
+      root.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="empty"><div class="big">😕</div>${esc(T(e.message || 'العميل غير موجود'))}</div></div></div>`;
       return;
     }
   }

@@ -178,7 +178,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
   color: #fff; padding: 7px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
 }
 .topbar .tb-btn:active { background: var(--brand); }
-.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; display: inline-block; margin-left: 5px; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; display: inline-block; margin-inline-end: 5px; }
 .sync-dot.slow { background: #fcd34d; }
 
 .main {
@@ -353,7 +353,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 .kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
 .kv:last-child { border-bottom: 0; }
 .kv .k { color: var(--muted); }
-.kv .v { font-weight: 700; text-align: left; }
+.kv .v { font-weight: 700; text-align: end; }
 .kv .v.due { color: var(--danger); }
 .kv .v.ok { color: var(--ok); }
 
@@ -418,7 +418,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 /* ---------------------------------------------------------- compare table */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 table.cmp { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 640px; }
-table.cmp th, table.cmp td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+table.cmp th, table.cmp td { padding: 9px 10px; text-align: start; border-bottom: 1px solid var(--line); }
 table.cmp th { background: var(--card-2); font-size: 12.5px; color: var(--muted); position: sticky; top: 0; }
 table.cmp tr.bad { background: rgba(239, 68, 68, 0.07); }
 table.cmp td.num { font-weight: 800; text-align: center; }
@@ -537,7 +537,7 @@ table.cmp td.name { font-weight: 700; }
 .floor-counts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 11px; }
 .floor-issues { margin-top: 11px; color: var(--muted); font-size: 13px; }
 .floor-issues summary { color: var(--brand-2); cursor: pointer; }
-.floor-issues ul { margin: 8px 0 0; padding-right: 22px; }
+.floor-issues ul { margin: 8px 0 0; padding-inline-start: 22px; }
 .floor-issues li { margin: 5px 0; }
 .floor-report-photo { margin-top: 12px; }
 .floor-report-photo img { display: block; max-width: min(100%, 440px); max-height: 330px; border-radius: 10px; object-fit: contain; }
