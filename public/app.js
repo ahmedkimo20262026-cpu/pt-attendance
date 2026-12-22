@@ -558,7 +558,6 @@ const VIEWS = {
   rotation: { label: 'روتيشن العملاء', ico: '↻', rotation: true },
   floor: { label: 'مهام الفلور', ico: '🧰', floor: true },
   plans: { label: 'تغذية وتدريب', ico: '🥗' },
-  plansList: { label: 'قائمة الخطط', ico: '📋' },
   compare: { label: 'المقارنة', ico: '⚖', mgr: true },
   manage: { label: 'الإدارة', ico: '⚙', mgr: true },
   me: { label: 'حسابي', ico: '👤' },
@@ -2908,16 +2907,4 @@ function typingInField() {
 }
 
 boot();
-
-function showPlansList() {
-  const history = (S.state.nutritionTraining.savedClients || []);
-  if (!history.length) { alert('لا توجد خطط محفوظة حتى الآن'); return; }
-  const clients = (S.state.clients || []).reduce((acc, c) => { acc[c.id] = c.name + ' (' + (c.code || '') + ')'; return acc; }, {});
-  let msg = 'الخطط المحفوظة:\n';
-  history.forEach(item => {
-    const name = clients[item.clientId] || 'عميل';
-    msg += '- ' + name + '\n';
-  });
-  alert(msg);
-}
 
