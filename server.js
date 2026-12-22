@@ -1172,6 +1172,45 @@ const ops = {
     return { ok: true, clientId: targetClient.id };
   },
 
+  'nutritionTraining.deletePhoto'(acc, data) {
+    if (acc.role !== 'manager' && acc.role !== 'coach') {
+      throw new HttpError(403, 'حذف صور النظام متاح للمدير والكباتن فقط');
+    }
+    const clientId = cleanStr(data && (data.clientId || data.id), 40);
+    if (!clientId) throw new HttpError(400, 'اختر العميل أولاً');
+    const targetClient = findClient(clientId);
+    if (acc.role === 'coach' && targetClient.captainId !== acc.refId) {
+      throw new HttpError(403, 'غير مصرح لك بحذف صور نظام عميل غير تابع لك');
+    }
+    if (!targetClient.nutritionTraining) {
+      throw new HttpError(404, 'لا يوجد نظام محفوظ لهذا العميل');
+    }
+    const plan = nutritionTrainingView(targetClient.nutritionTraining);
+    const kind = cleanStr(data && (data.photoType || data.kind), 20);
+    if (kind === 'before') {
+      if (!plan.photoBefore) throw new HttpError(404, 'لا توجد صورة قبل محفوظة');
+      plan.photoBefore = '';
+    } else if (kind === 'after') {
+      if (!plan.photoAfter) throw new HttpError(404, 'لا توجد صورة بعد محفوظة');
+      plan.photoAfter = '';
+    } else if (kind === 'meal') {
+      const index = toInt(data && data.mealIndex, 0, 7);
+      if (index === null) throw new HttpError(400, 'رقم الوجبة غير صالح');
+      if (!plan.meals[index] || !plan.meals[index].photo) {
+        throw new HttpError(404, 'لا توجد صورة محفوظة لهذه الوجبة');
+      }
+      plan.meals[index].photo = '';
+    } else {
+      throw new HttpError(400, 'نوع الصورة غير صالح');
+    }
+    plan.clientId = targetClient.id;
+    plan.updatedAt = new Date().toISOString();
+    plan.updatedBy = acc.name;
+    targetClient.nutritionTraining = plan;
+    saveDb();
+    return { ok: true, clientId: targetClient.id };
+  },
+
   /* --------------------------------------------------------- settings */
   'settings.save'(acc, data) {
     requireManager(acc);
@@ -1366,6 +1405,7 @@ function recordAccountActivity(acc, op, data, result) {
     'floorReport.save': 'تسليم قائمة فحص الفلور',
     'nutritionTraining.save': 'تحديث النظام الغذائي والتدريبي',
     'nutritionTraining.delete': 'حذف النظام الغذائي والتدريبي',
+    'nutritionTraining.deletePhoto': 'حذف صورة من النظام الغذائي والتدريبي',
     'account.changePin': 'تغيير الرقم السري',
   };
   if (!labels[op]) return;

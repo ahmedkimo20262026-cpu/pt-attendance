@@ -691,6 +691,8 @@ input.chip-select[type="date"] {
 .plan-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .client-plan-card .plan-content { min-height: 0; }
 .client-plan-card .plan-box { padding: 0; }
+.result-photo-preview { display: flex; align-items: flex-end; gap: 9px; flex-wrap: wrap; margin-top: 8px; }
+.result-photo-preview:empty { display: none; }
 .result-photo-preview img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
 .analyze-result {
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.8;

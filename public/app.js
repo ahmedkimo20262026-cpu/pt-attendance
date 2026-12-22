@@ -1494,7 +1494,20 @@ function mealCountOptionsHtml(selected) {
 
 function mealPhotoPreviewHtml(photo, index) {
   if (!photo) return '';
-  return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="صورة وجبة ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">إزالة الصورة</button></div>`;
+  return `<div class="meal-photo-preview"><img src="${esc(photo)}" alt="صورة وجبة ${index + 1}"><button type="button" class="btn xs danger" data-act="remove-meal-photo">حذف الصورة</button></div>`;
+}
+
+function resultPhotoPreviewHtml(photo, kind) {
+  if (!photo) return '';
+  const label = kind === 'before' ? 'صورة قبل' : 'صورة بعد';
+  return `<img src="${esc(photo)}" alt="${label}" style="max-width:100%; height:auto;"><button type="button" class="btn xs danger" data-act="remove-result-photo" data-kind="${kind}">حذف الصورة</button>`;
+}
+
+function planPhotoDeleteBtn(clientId, kind, mealIndex) {
+  if (!clientId) return '';
+  const indexAttr = mealIndex === undefined ? '' : ` data-meal-index="${mealIndex}"`;
+  const label = kind === 'meal' ? 'صورة الوجبة' : (kind === 'before' ? 'صورة قبل' : 'صورة بعد');
+  return `<button type="button" class="btn xs danger" data-act="delete-plan-photo" data-client-id="${esc(clientId)}" data-photo-kind="${kind}"${indexAttr} aria-label="حذف ${label}">حذف الصورة</button>`;
 }
 
 function planBadgesHtml(nt) {
@@ -1515,7 +1528,7 @@ function planBadgesHtml(nt) {
   return badges.join('');
 }
 
-function planResultsReadHtml(nt) {
+function planResultsReadHtml(nt, deleteClientId) {
   const notes = typeof nt.resultsNotes === 'string' ? nt.resultsNotes : '';
   const before = typeof nt.photoBefore === 'string' ? nt.photoBefore : '';
   const after = typeof nt.photoAfter === 'string' ? nt.photoAfter : '';
@@ -1525,8 +1538,8 @@ function planResultsReadHtml(nt) {
       <div class="plan-box-head" style="margin-top:14px"><span class="plan-ico">📊</span><h3>النتائج</h3></div>
       ${notes ? `<div class="plan-content" style="margin-top:8px">${esc(notes)}</div>` : ''}
       ${before || after ? `<div class="plans-grid" style="margin-top:10px">
-        ${before ? `<div class="plan-box"><span class="badge green" style="align-self:flex-start">صورة قبل</span><img class="meal-read-photo" src="${esc(before)}" alt="صورة قبل"></div>` : ''}
-        ${after ? `<div class="plan-box"><span class="badge blue" style="align-self:flex-start">صورة بعد</span><img class="meal-read-photo" src="${esc(after)}" alt="صورة بعد"></div>` : ''}
+        ${before ? `<div class="plan-box"><span class="badge green" style="align-self:flex-start">صورة قبل</span><div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(before)}" alt="صورة قبل">${planPhotoDeleteBtn(deleteClientId, 'before')}</div></div>` : ''}
+        ${after ? `<div class="plan-box"><span class="badge blue" style="align-self:flex-start">صورة بعد</span><div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(after)}" alt="صورة بعد">${planPhotoDeleteBtn(deleteClientId, 'after')}</div></div>` : ''}
       </div>` : ''}
     </div>`;
 }
@@ -1570,7 +1583,7 @@ function clientPlanHtml(c) {
         <section class="plan-box nutrition">
           <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
           ${macros.length ? `<div class="plan-badges">${macros.map((b) => `<span class="badge gray">${b}</span>`).join('')}</div>` : ''}
-          ${mealsReadHtml(nt)}
+          ${mealsReadHtml(nt, canEdit ? c.id : '')}
           ${nt.captainNotes ? `<div class="plan-content">${esc(nt.captainNotes)}</div>` : ''}
         </section>
         <section class="plan-box training">
@@ -1578,7 +1591,7 @@ function clientPlanHtml(c) {
           ${trainingReadHtml(nt)}
         </section>
       </div>
-      ${planResultsReadHtml(nt)}
+      ${planResultsReadHtml(nt, canEdit ? c.id : '')}
     </div>`;
 }
 
@@ -1618,7 +1631,7 @@ function captureMealBoxes() {
   });
 }
 
-function mealsReadHtml(nt) {
+function mealsReadHtml(nt, deleteClientId) {
   const parsed = parsePlanMeals(nt);
   if (!parsed.mealCount) return '<span class="muted">لم تتم إضافة وجبات بعد.</span>';
   return `<div class="meal-list">${Array.from({ length: parsed.mealCount }, (_, index) => {
@@ -1626,7 +1639,7 @@ function mealsReadHtml(nt) {
     return `
       <div class="meal-card meal-read-card">
         <div class="meal-card-head"><strong>وجبة ${index + 1}</strong></div>
-        ${meal.photo ? `<img class="meal-read-photo" src="${esc(meal.photo)}" alt="صورة وجبة ${index + 1}">` : ''}
+        ${meal.photo ? `<div class="meal-photo-preview"><img class="meal-read-photo" src="${esc(meal.photo)}" alt="صورة وجبة ${index + 1}">${planPhotoDeleteBtn(deleteClientId, 'meal', index)}</div>` : ''}
         <div class="plan-content meal-read-text">${meal.text ? esc(meal.text) : '<span class="muted">بدون تفاصيل</span>'}</div>
       </div>`;
   }).join('')}</div>`;
@@ -1825,7 +1838,7 @@ function plansHtml() {
                  <input type="file" accept="image/*" data-result-photo="before" style="display:none">
                </label>
                <input type="hidden" name="photoBefore" value="${esc(nt.photoBefore || '')}">
-               <div class="result-photo-preview" data-result-photo-preview="before">${nt.photoBefore ? `<img src="${esc(nt.photoBefore)}" style="max-width:100%; height:auto;">` : ''}</div>
+               <div class="result-photo-preview" data-result-photo-preview="before">${resultPhotoPreviewHtml(nt.photoBefore || '', 'before')}</div>
              </div>
              <div class="field">
                <label>صورة بعد</label>
@@ -1833,7 +1846,7 @@ function plansHtml() {
                  <input type="file" accept="image/*" data-result-photo="after" style="display:none">
                </label>
                <input type="hidden" name="photoAfter" value="${esc(nt.photoAfter || '')}">
-               <div class="result-photo-preview" data-result-photo-preview="after">${nt.photoAfter ? `<img src="${esc(nt.photoAfter)}" style="max-width:100%; height:auto;">` : ''}</div>
+               <div class="result-photo-preview" data-result-photo-preview="after">${resultPhotoPreviewHtml(nt.photoAfter || '', 'after')}</div>
              </div>
              <div class="field" style="margin-top:15px;">
                <button class="btn" type="button" style="width:100%;" id="analyzeInbodyBtn">تحليل الصورة بذكاء اصطناعي</button>
@@ -2303,7 +2316,7 @@ function wireInputs() {
         const hidden = container.querySelector(`input[name="photo${type === 'before' ? 'Before' : 'After'}"]`);
         if (hidden) hidden.value = photo;
         const slot = container.querySelector(`[data-result-photo-preview="${type}"]`);
-        if (slot) slot.innerHTML = `<img src="${esc(photo)}" style="max-width:100%; height:auto;">`;
+        if (slot) slot.innerHTML = resultPhotoPreviewHtml(photo, type);
         toast('تم رفع الصورة', 'ok');
       } catch (e) {
         toast('تعذر رفع الصورة', 'err');
@@ -2804,6 +2817,38 @@ root.addEventListener('click', async (e) => {
       if (hidden) hidden.value = '';
       const slot = card.querySelector('.meal-photo-preview-slot');
       if (slot) slot.innerHTML = '';
+      return;
+    }
+
+    if (act === 'remove-result-photo') {
+      const kind = t.dataset.kind === 'after' ? 'after' : 'before';
+      const field = t.closest('.field');
+      if (!field) return;
+      const hidden = field.querySelector(`input[name="photo${kind === 'before' ? 'Before' : 'After'}"]`);
+      if (hidden) hidden.value = '';
+      const slot = field.querySelector('[data-result-photo-preview]');
+      if (slot) slot.innerHTML = '';
+      return;
+    }
+
+    if (act === 'delete-plan-photo') {
+      const clientId = t.dataset.clientId || '';
+      const kind = t.dataset.photoKind || '';
+      const target = clients().find((x) => x.id === clientId);
+      if (!target) return;
+      const label = kind === 'meal' ? 'صورة الوجبة' : (kind === 'before' ? 'صورة قبل' : 'صورة بعد');
+      if (!confirm('حذف ' + label + ' نهائيًا من نظام العميل "' + target.name + '"؟')) return;
+      const payload = { clientId, photoType: kind };
+      if (kind === 'meal') payload.mealIndex = Number(t.dataset.mealIndex);
+      t.disabled = true;
+      try {
+        await api('nutritionTraining.deletePhoto', payload);
+        await refresh();
+        toast('تم حذف الصورة', 'ok');
+      } catch (err) {
+        toast(err.message || 'تعذر حذف الصورة', 'err');
+        t.disabled = false;
+      }
       return;
     }
 
