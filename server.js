@@ -111,7 +111,7 @@ function emptyDb() {
     rotationClients: [],
     floorReports: [],
     deletionLog: [],
-    nutritionTraining: { nutrition: '', training: '', updatedAt: '', updatedBy: '' },
+    nutritionTraining: { nutrition: '', training: '', updatedAt: '', updatedBy: '', savedClients: [] },
     updatedAt: new Date().toISOString(),
   };
 }
@@ -1086,6 +1086,14 @@ const ops = {
       updatedAt: new Date().toISOString(),
       updatedBy: acc.name,
     };
+    // Keep history of clients who received plans (max 5)
+    if (data.clientId) {
+      let history = db.nutritionTraining.savedClients || [];
+      history = history.filter(h => h.clientId !== data.clientId); // remove old entry
+      history.unshift({ clientId: data.clientId, date: new Date().toISOString() }); // add new at front
+      if (history.length > 5) history.pop(); // keep max 5
+      db.nutritionTraining.savedClients = history;
+    }
     saveDb();
     return { ...db.nutritionTraining };
   },
