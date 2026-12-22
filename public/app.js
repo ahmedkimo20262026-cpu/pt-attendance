@@ -1534,8 +1534,15 @@ function plansHtml() {
             <section class="plan-box nutrition">
               <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
               <div class="field">
-                <label>اسم العميل</label><input name="clientName" value="${esc(nt.clientName || '')}">
-                <label>كود العميل</label><input name="clientCode" value="${esc(nt.clientCode || '')}">
+                <label>العميل</label>
+                <select name="clientId">
+                  <option value="">— اختر عميل —</option>
+                  ${(S.state.clients || []).map(c => `
+                    <option value="${c.id}" ${nt.clientId === c.id ? 'selected' : ''}>
+                      ${esc(c.name)} (${esc(c.code || 'بدون كود')})
+                    </option>
+                  `).join('')}
+                </select>
                 <label>التاريخ</label><input type="date" name="nutritionDate" value="${esc(nt.nutritionDate || '')}">
               </div>
               <div class="field meal-count-field">
@@ -2069,8 +2076,7 @@ function wireInputs() {
       const trainingTypeSelect = document.getElementById('trainingType');
       const trainingType = trainingTypeSelect ? trainingTypeSelect.value : '';
       const payload = {
-        clientName: plansForm.querySelector('[name="clientName"]')?.value || '',
-        clientCode: plansForm.querySelector('[name="clientCode"]')?.value || '',
+        clientId: plansForm.querySelector('[name="clientId"]')?.value || '',
         nutritionDate: plansForm.querySelector('[name="nutritionDate"]')?.value || '',
         nutrition: '',
         mealCount,
