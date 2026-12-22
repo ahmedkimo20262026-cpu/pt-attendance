@@ -688,7 +688,7 @@ const VIEWS = {
   rotation: { label: 'روتيشن العملاء', ico: '↻', rotation: true },
   floor: { label: 'مهام الفلور', ico: '🧰', floor: true },
   plans: { label: 'تغذية وتدريب', ico: '🥗' },
-  discounts: { label: 'الخصومات', ico: '📉', mgr: true },
+  discounts: { label: 'الخصومات', ico: '📉' },
   compare: { label: 'المقارنة', ico: '⚖', mgr: true },
   manage: { label: 'الإدارة', ico: '⚙', mgr: true },
   me: { label: 'حسابي', ico: '👤' },
@@ -771,7 +771,7 @@ function viewHtml() {
     case 'client': return clientHtml();
     case 'floor': return S.me.role === 'coach' || S.me.role === 'manager' ? floorHtml() : homeHtml();
     case 'plans': return plansHtml();
-    case 'discounts': return S.me.role === 'manager' ? discountsHtml() : homeHtml();
+    case 'discounts': return S.me.role === 'manager' || S.me.role === 'coach' ? discountsHtml() : homeHtml();
     case 'compare': return S.me.role === 'manager' ? compareHtml() : homeHtml();
     case 'manage': return S.me.role === 'manager' ? manageHtml() : homeHtml();
     case 'me': return meHtml();
@@ -2431,12 +2431,14 @@ function myDiscounts() {
 }
 
 function discountsHtml() {
+  const isMgr = S.me.role === 'manager';
   const list = myDiscounts();
-  const capOpts = captains().map((c) =>
-    `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
-  const dayOpts = DISCOUNT_DAY_OPTIONS.map((opt) =>
-    `<option value="${opt.days}">${esc(opt.label)}</option>`).join('');
-  return `
+  const formHtml = isMgr ? (() => {
+    const capOpts = captains().map((c) =>
+      `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    const dayOpts = DISCOUNT_DAY_OPTIONS.map((opt) =>
+      `<option value="${opt.days}">${esc(opt.label)}</option>`).join('');
+    return `
     <div class="card">
       <div class="card-title">إضافة خصم</div>
       <form id="discountsForm">
@@ -2473,13 +2475,15 @@ function discountsHtml() {
         </div>
         <button class="btn" id="discountSaveButton" type="submit">حفظ الخصم</button>
       </form>
-    </div>
-
+    </div>`;
+  })() : '';
+  return `
+    ${formHtml}
     <div class="card">
-      <div class="card-title">الخصومات المسجلة (${list.length})</div>
+      <div class="card-title">${isMgr ? `الخصومات المسجلة (${list.length})` : `خصوماتي (${list.length})`}</div>
       ${list.length
-        ? `<div class="meal-list">${list.map((d) => discountCardHtml(d, true)).join('')}</div>`
-        : '<div class="empty">لا توجد خصومات مسجلة</div>'}
+        ? `<div class="meal-list">${list.map((d) => discountCardHtml(d, isMgr)).join('')}</div>`
+        : `<div class="empty">${isMgr ? 'لا توجد خصومات مسجلة' : 'لا توجد خصومات مسجلة عليك'}</div>`}
     </div>`;
 }
 
@@ -2504,12 +2508,6 @@ function meHtml() {
       <div class="kv"><span class="k">الصلاحية</span><span class="v">${roleLabel(S.me.role)}</span></div>
       <div class="kv"><span class="k">آخر مزامنة</span><span class="v">${S.lastSync}</span></div>
     </div>
-
-    ${myCoach && myDiscounts().length ? `
-    <div class="card">
-      <div class="card-title">الخصومات (${myDiscounts().length})</div>
-      <div class="meal-list">${myDiscounts().map((d) => discountCardHtml(d, false)).join('')}</div>
-    </div>` : ''}
 
     <form id="pinForm" class="card">
       <div class="card-title">تغيير الرقم السري</div>
