@@ -1010,13 +1010,13 @@ const ops = {
       throw new HttpError(403, 'تعديل النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
     }
     const current = nutritionTrainingView(db.nutritionTraining);
-    const nutrition = data.nutrition === undefined ? current.nutrition : cleanStr(data.nutrition, 20000);
-    const training = data.training === undefined ? current.training : cleanStr(data.training, 20000);
-    const calories = data.calories === undefined ? current.calories : cleanStr(data.calories, 100);
-    const protein = data.protein === undefined ? current.protein : cleanStr(data.protein, 100);
-    const carbs = data.carbs === undefined ? current.carbs : cleanStr(data.carbs, 100);
-    const fats = data.fats === undefined ? current.fats : cleanStr(data.fats, 100);
-    const captainNotes = data.captainNotes === undefined ? current.captainNotes : cleanStr(data.captainNotes, 2000);
+    let nutrition = data.nutrition === undefined ? current.nutrition : cleanStr(data.nutrition, 20000);
+    let training = data.training === undefined ? current.training : cleanStr(data.training, 20000);
+    let calories = data.calories === undefined ? current.calories : cleanStr(data.calories, 100);
+    let protein = data.protein === undefined ? current.protein : cleanStr(data.protein, 100);
+    let carbs = data.carbs === undefined ? current.carbs : cleanStr(data.carbs, 100);
+    let fats = data.fats === undefined ? current.fats : cleanStr(data.fats, 100);
+    let captainNotes = data.captainNotes === undefined ? current.captainNotes : cleanStr(data.captainNotes, 2000);
 
     let mealCount = current.mealCount;
     let meals = current.meals;
@@ -1308,6 +1308,31 @@ function recordAccountActivity(acc, op, data, result) {
 
 /* ------------------------------------------------------------------ routing */
 async function handleApi(req, res, url) {
+  if (url.pathname === '/api/analyze-inbody') {
+    if (!process.env.GEMINI_API_KEY) return sendJson(res, 500, { error: 'API Key غير مهيأ' });
+    const body = await new Promise((resolve) => {
+      let b = '';
+      req.on('data', (c) => b += c);
+      req.on('end', () => resolve(JSON.parse(b)));
+    });
+    const { imageBase64 } = body;
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: "قم بتحليل صورة الـ InBody هذه واستخرج النتائج التالية: الوزن، نسبة الدهون، الكتلة العضلية، وأي ملاحظات أخرى مهمة. أجب باللغة العربية." },
+            { inline_data: { mime_type: "image/jpeg", data: imageBase64.split(',')[1] } }
+          ]
+        }]
+      })
+    });
+    const j = await r.json();
+    return sendJson(res, 200, { result: j.candidates[0].content.parts[0].text });
+  }
+
+  // Existing handleApi code...
   const seg = url.pathname.split('/').filter(Boolean); // api, action...
 
   if (req.method === 'GET' && seg[1] === 'public' && seg[2] === 'clients') {
