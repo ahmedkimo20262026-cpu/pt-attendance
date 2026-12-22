@@ -111,6 +111,7 @@ function emptyDb() {
     rotationClients: [],
     floorReports: [],
     deletionLog: [],
+    nutritionTraining: { nutrition: '', training: '', updatedAt: '', updatedBy: '' },
     updatedAt: new Date().toISOString(),
   };
 }
@@ -148,6 +149,20 @@ function initializeRotationClients() {
 function initializeDeletionLog() {
   if (Array.isArray(db.deletionLog)) return;
   db.deletionLog = [];
+  saveDb();
+}
+
+function initializeNutritionTraining() {
+  const current = db.nutritionTraining;
+  if (current && typeof current === 'object' &&
+      typeof current.nutrition === 'string' && typeof current.training === 'string') return;
+  const src = current && typeof current === 'object' ? current : {};
+  db.nutritionTraining = {
+    nutrition: typeof src.nutrition === 'string' ? src.nutrition : '',
+    training: typeof src.training === 'string' ? src.training : '',
+    updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
+    updatedBy: typeof src.updatedBy === 'string' ? src.updatedBy : '',
+  };
   saveDb();
 }
 
@@ -401,6 +416,13 @@ function stateFor(acc) {
     captains: db.captains.map((c) => ({ id: c.id, name: c.name, active: c.active !== false })),
     receptionists: db.receptionists.map((r) => ({ id: r.id, name: r.name, active: r.active !== false })),
     clients: visibleClients(acc).map((c) => clientView(c, acc)),
+  };
+  const nt = db.nutritionTraining && typeof db.nutritionTraining === 'object' ? db.nutritionTraining : {};
+  state.nutritionTraining = {
+    nutrition: typeof nt.nutrition === 'string' ? nt.nutrition : '',
+    training: typeof nt.training === 'string' ? nt.training : '',
+    updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : '',
+    updatedBy: typeof nt.updatedBy === 'string' ? nt.updatedBy : '',
   };
   if (acc.role === 'manager' || acc.role === 'coach') {
     state.rotation = db.captains
@@ -936,6 +958,29 @@ const ops = {
     return { ok: true };
   },
 
+  /* ------------------------------------------------- nutrition & training */
+  'nutritionTraining.save'(acc, data) {
+    if (acc.role !== 'manager' && acc.role !== 'coach') {
+      throw new HttpError(403, 'تعديل النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
+    }
+    const current = db.nutritionTraining && typeof db.nutritionTraining === 'object' ? db.nutritionTraining : {};
+    const nutrition = data.nutrition === undefined ? (current.nutrition || '') : cleanStr(data.nutrition, 20000);
+    const training = data.training === undefined ? (current.training || '') : cleanStr(data.training, 20000);
+    db.nutritionTraining = {
+      nutrition,
+      training,
+      updatedAt: new Date().toISOString(),
+      updatedBy: acc.name,
+    };
+    saveDb();
+    return {
+      nutrition,
+      training,
+      updatedAt: db.nutritionTraining.updatedAt,
+      updatedBy: acc.name,
+    };
+  },
+
   /* --------------------------------------------------------- settings */
   'settings.save'(acc, data) {
     requireManager(acc);
@@ -1128,6 +1173,7 @@ function recordAccountActivity(acc, op, data, result) {
     'attendance.bulk': data.present ? 'تسجيل حضور جماعي' : 'إلغاء حضور جماعي',
     'client.save': data.id ? 'تعديل بيانات عميل' : 'إضافة عميل',
     'floorReport.save': 'تسليم قائمة فحص الفلور',
+    'nutritionTraining.save': 'تحديث النظام الغذائي والتدريبي',
     'account.changePin': 'تغيير الرقم السري',
   };
   if (!labels[op]) return;
@@ -1342,6 +1388,7 @@ db = await loadDbAsync();
 if (!Array.isArray(db.floorReports)) db.floorReports = [];
 initializeRotationClients();
 initializeDeletionLog();
+initializeNutritionTraining();
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log('  ================================================');

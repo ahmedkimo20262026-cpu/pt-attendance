@@ -557,6 +557,7 @@ const VIEWS = {
   clients: { label: 'العملاء', ico: '👥' },
   rotation: { label: 'روتيشن العملاء', ico: '↻', rotation: true },
   floor: { label: 'مهام الفلور', ico: '🧰', floor: true },
+  plans: { label: 'تغذية وتدريب', ico: '🥗' },
   compare: { label: 'المقارنة', ico: '⚖', mgr: true },
   manage: { label: 'الإدارة', ico: '⚙', mgr: true },
   me: { label: 'حسابي', ico: '👤' },
@@ -632,6 +633,7 @@ function viewHtml() {
     case 'rotation': return rotationHtml();
     case 'client': return clientHtml();
     case 'floor': return S.me.role === 'coach' || S.me.role === 'manager' ? floorHtml() : homeHtml();
+    case 'plans': return plansHtml();
     case 'compare': return S.me.role === 'manager' ? compareHtml() : homeHtml();
     case 'manage': return S.me.role === 'manager' ? manageHtml() : homeHtml();
     case 'me': return meHtml();
@@ -1301,6 +1303,50 @@ function floorHtml() {
   return S.me.role === 'manager' ? floorManagerHtml() : floorCoachHtml();
 }
 
+function plansHtml() {
+  const nt = (S.state && S.state.nutritionTraining) || {};
+  const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
+  const updated = nt.updatedAt
+    ? `آخر تحديث: ${localDateTime(nt.updatedAt)}${nt.updatedBy ? ' · ' + esc(nt.updatedBy) : ''}`
+    : '';
+  if (canEdit) {
+    return `
+      <div class="card plans-panel">
+        <div class="card-title">النظام الغذائي والنظام التدريبي</div>
+        <div class="note" style="margin-bottom:12px">اكتب النظامين ثم اضغط حفظ. أي تعديل يظهر لكل الحسابات فورًا.</div>
+        <form id="plansForm">
+          <div class="plans-grid">
+            <section class="plan-box nutrition">
+              <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+              <textarea id="planNutrition" name="nutrition" maxlength="20000" placeholder="اكتب النظام الغذائي هنا: الوجبات، الكميات، مواعيد الأكل، التعليمات...">${esc(nt.nutrition || '')}</textarea>
+            </section>
+            <section class="plan-box training">
+              <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+              <textarea id="planTraining" name="training" maxlength="20000" placeholder="اكتب النظام التدريبي هنا: الأيام، التمارين، المجموعات والتكرارات...">${esc(nt.training || '')}</textarea>
+            </section>
+          </div>
+          <div class="plans-actions">
+            <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
+            ${updated ? `<span class="muted small">${updated}</span>` : ''}
+          </div>
+        </form>
+      </div>`;
+  }
+  return `
+    <div class="note" style="margin-bottom:12px">للعرض فقط — التعديل متاح للمدير والكباتن.</div>
+    <div class="plans-grid">
+      <section class="card plan-box nutrition">
+        <div class="plan-box-head"><span class="plan-ico">🥗</span><h3>النظام الغذائي</h3></div>
+        <div class="plan-content">${nt.nutrition ? esc(nt.nutrition) : '<span class="muted">لم تتم إضافة نظام غذائي بعد.</span>'}</div>
+      </section>
+      <section class="card plan-box training">
+        <div class="plan-box-head"><span class="plan-ico">🏋️</span><h3>النظام التدريبي</h3></div>
+        <div class="plan-content">${nt.training ? esc(nt.training) : '<span class="muted">لم تتم إضافة نظام تدريبي بعد.</span>'}</div>
+      </section>
+    </div>
+    ${updated ? `<div class="note" style="margin-top:12px">${updated}</div>` : ''}`;
+}
+
 function activityHtml() {
   const accounts = (S.state.accounts || [])
     .filter((account) => account.role === 'coach' || account.role === 'reception')
@@ -1719,6 +1765,25 @@ function wireInputs() {
   if (rc) rc.addEventListener('change', () => { S.cmpCap = rc.value; render(); });
   const rs = document.getElementById('cmpStatus');
   if (rs) rs.addEventListener('change', () => { S.cmpStatus = rs.value; render(); });
+
+  const plansForm = document.getElementById('plansForm');
+  if (plansForm) {
+    plansForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const btn = document.getElementById('plansSaveButton');
+      const nutrition = document.getElementById('planNutrition').value;
+      const training = document.getElementById('planTraining').value;
+      if (btn) btn.disabled = true;
+      try {
+        await api('nutritionTraining.save', { nutrition, training });
+        toast('تم حفظ النظام الغذائي والتدريبي', 'ok');
+        await refresh();
+      } catch (error) {
+        toast(error.message || 'تعذر حفظ النظام الغذائي والتدريبي', 'err');
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
 
   const floorForm = document.getElementById('floorReportForm');
   if (floorForm) {
