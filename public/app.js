@@ -1537,8 +1537,11 @@ function clientPlanHtml(c) {
   const editBtn = canEdit
     ? `<button class="btn xs outline" data-act="edit-plan" data-id="${esc(c.id)}">${nt ? 'تعديل النظام' : 'إضافة نظام'}</button>`
     : '';
+  const deleteBtn = canEdit && nt
+    ? `<button class="btn xs danger" data-act="delete-plan" data-id="${esc(c.id)}">حذف النظام</button>`
+    : '';
   const sendBtn = `<button class="btn xs outline" data-act="send-client" data-id="${esc(c.id)}">إرسال للعميل</button>`;
-  const headActions = `<span style="display:inline-flex;gap:6px;flex-wrap:wrap">${editBtn}${sendBtn}</span>`;
+  const headActions = `<span style="display:inline-flex;gap:6px;flex-wrap:wrap">${editBtn}${deleteBtn}${sendBtn}</span>`;
   if (!nt) {
     return `
       <div class="card client-plan-card">
@@ -1841,6 +1844,7 @@ function plansHtml() {
         <div class="plans-actions">
           <button class="btn" type="submit" id="plansSaveButton">حفظ النظامين</button>
           <button class="btn outline" type="button" data-act="send-client" data-id="${esc(client.id)}">إرسال النظام وجلسات البرايفت للعميل</button>
+          ${client.nutritionTraining ? `<button class="btn danger" type="button" data-act="delete-plan" data-id="${esc(client.id)}">حذف النظام</button>` : ''}
           ${updated ? `<span class="muted small">${updated}</span>` : ''}
         </div>
       </form>
@@ -2881,6 +2885,21 @@ root.addEventListener('click', async (e) => {
 
     if (act === 'send-client') {
       openSendClientModal(clients().find((x) => x.id === t.dataset.id));
+      return;
+    }
+
+    if (act === 'delete-plan') {
+      const target = clients().find((x) => x.id === t.dataset.id);
+      if (!target) return;
+      if (!target.nutritionTraining) { toast('لا يوجد نظام محفوظ لهذا العميل', 'err'); return; }
+      if (!confirm('حذف النظام الغذائي والتدريبي الخاص بالعميل "' + target.name + '" نهائيًا؟')) return;
+      try {
+        await api('nutritionTraining.delete', { clientId: target.id });
+        await refresh();
+        toast('تم حذف النظام الغذائي والتدريبي', 'ok');
+      } catch (err) {
+        toast(err.message || 'تعذر حذف النظام', 'err');
+      }
       return;
     }
 

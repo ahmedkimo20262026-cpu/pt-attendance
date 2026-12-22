@@ -1154,6 +1154,24 @@ const ops = {
     return { ...plan };
   },
 
+  'nutritionTraining.delete'(acc, data) {
+    if (acc.role !== 'manager' && acc.role !== 'coach') {
+      throw new HttpError(403, 'حذف النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
+    }
+    const clientId = cleanStr(data && (data.clientId || data.id), 40);
+    if (!clientId) throw new HttpError(400, 'اختر العميل أولاً');
+    const targetClient = findClient(clientId);
+    if (acc.role === 'coach' && targetClient.captainId !== acc.refId) {
+      throw new HttpError(403, 'غير مصرح لك بحذف نظام عميل غير تابع لك');
+    }
+    if (!targetClient.nutritionTraining) {
+      throw new HttpError(404, 'لا يوجد نظام محفوظ لهذا العميل');
+    }
+    delete targetClient.nutritionTraining;
+    saveDb();
+    return { ok: true, clientId: targetClient.id };
+  },
+
   /* --------------------------------------------------------- settings */
   'settings.save'(acc, data) {
     requireManager(acc);
@@ -1347,6 +1365,7 @@ function recordAccountActivity(acc, op, data, result) {
     'client.save': data.id ? 'تعديل بيانات عميل' : 'إضافة عميل',
     'floorReport.save': 'تسليم قائمة فحص الفلور',
     'nutritionTraining.save': 'تحديث النظام الغذائي والتدريبي',
+    'nutritionTraining.delete': 'حذف النظام الغذائي والتدريبي',
     'account.changePin': 'تغيير الرقم السري',
   };
   if (!labels[op]) return;
