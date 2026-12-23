@@ -438,6 +438,7 @@
   "لا يوجد رقم هاتف": "No phone number",
   "تاريخ التوزيع": "Distribution date",
   "غير محدد": "Not set",
+  "اختياري": "Optional",
   "عرض عملاء كابتن": "Show a captain's clients",
   "— اختر كابتن —": "— Select a captain —",
   "اختر كابتنًا لعرض عدد عملائه الموزّعين وقائمتهم": "Select a captain to see how many clients were distributed to them and their list",

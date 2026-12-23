@@ -3702,7 +3702,7 @@ function rotationClientFormBody(client) {
   return `
     <div class="field"><label>${T("اسم عميل الروتيشن")} *</label><input name="name" value="${esc(client ? client.name : '')}" required></div>
     <div class="field"><label>${T("ID العميل")}</label><input name="clientId" inputmode="numeric" value="${esc(client ? (client.clientId || '') : '')}" placeholder="${T("مثال: 1116")}"></div>
-    <div class="field"><label>${T("رقم الهاتف")}${!client || client.phone ? ' *' : ''}</label><input name="phone" type="tel" inputmode="tel" value="${esc(client ? (client.phone || '') : '')}" ${!client || client.phone ? 'required' : ''}></div>
+    <div class="field"><label>${T("رقم الهاتف")}</label><input name="phone" type="tel" inputmode="tel" value="${esc(client ? (client.phone || '') : '')}" placeholder="${T("اختياري")}"></div>
     <div class="field"><label>${T("الكابتن")}</label>
       <select name="captainId" ${client ? '' : 'required'}>
         ${client

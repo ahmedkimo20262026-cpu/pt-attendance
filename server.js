@@ -793,7 +793,7 @@ const ops = {
       : cleanStr(data.distributedAt, 10);
 
     if (!name) throw new HttpError(400, 'اسم عميل الروتيشن مطلوب');
-    validatePhone(phone, !existing || !!(existing && existing.phone));
+    validatePhone(phone, false);
     if (captainId && !db.captains.some((captain) => captain.id === captainId)) {
       throw new HttpError(400, 'الكابتن غير موجود');
     }
