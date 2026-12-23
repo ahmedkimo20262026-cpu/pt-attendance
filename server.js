@@ -10,6 +10,13 @@ const crypto = require('crypto');
 const os = require('os');
 const zlib = require('zlib');
 
+process.on('uncaughtException', (err) => {
+  console.error('[server] uncaughtException:', err && err.stack || err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[server] unhandledRejection:', err && (err.stack || err));
+});
+
 const ROOT = __dirname;
 const PUB = path.join(ROOT, 'public');
 const DATA = path.join(ROOT, 'data');

@@ -139,7 +139,12 @@ async function api(op, data, opts) {
     });
     let j = {};
     try { j = await r.json(); } catch (e) { /* ignore */ }
-    if (r.status === 401) { doLogout(true); const err = new Error(T(j.error || 'انتهت الجلسة')); err.status = 401; throw err; }
+    if (r.status === 401) {
+      const err = new Error(T(j.error || 'انتهت الجلسة'));
+      err.status = 401;
+      if (!fromQueue) doLogout(true);
+      throw err;
+    }
     if (!r.ok || j.error) { const err = new Error(T(j.error || 'حدث خطأ')); err.status = r.status; throw err; }
     return j;
   } catch (e) {
@@ -294,7 +299,12 @@ async function flushOfflineQueue() {
         q.shift();
         writeOfflineQueue(q);
       } catch (e) {
-        if (e && e.status === 401) { q.length = 0; writeOfflineQueue(q); return; }
+        if (e && e.status === 401) {
+          // الجلسة انتهت — احتفظ بالطابور وسجّل خروج ليعيد الدخول ثم يرفع
+          doLogout(true);
+          toast(T('انتهت الجلسة — سجّل دخول مرة أخرى لرفع التعديلات المحفوظة'), 'err');
+          return;
+        }
         if (isNetworkError(e)) { break; } // لسه أوفلاين/ضعيف
         // خطأ من السيرفر (تعارض/صلاحية) — نتخطى العنصر حتى لا يعلق الطابور
         console.warn('offline sync skip', item.op, e);
@@ -812,6 +822,7 @@ function renderLogin() {
       openPendingClient();
       render();
       connectSSE();
+      flushOfflineQueue();
       toast(T('أهلاً ') + j.me.name, 'ok');
     } catch (err) {
       const offline = !navigator.onLine || (err && err.name === 'TypeError') || /failed to fetch|networkerror|load failed/i.test(String(err && err.message || err || ''));
@@ -3795,9 +3806,9 @@ root.addEventListener('click', async (e) => {
       if (!c) return;
       const present = !hasMarked(c, S.date);
       t.classList.add('on');
-      await api('attendance.set', { clientId: id, side: mySide(), date: S.date, present });
+      const r = await api('attendance.set', { clientId: id, side: mySide(), date: S.date, present });
       await refresh(true);
-      toast(present ? T('تم تسجيل الحضور · ') + c.name : T('تم إلغاء الحضور · ') + c.name, present ? 'ok' : '');
+      if (!r || !r.queued) toast(present ? T('تم تسجيل الحضور · ') + c.name : T('تم إلغاء الحضور · ') + c.name, present ? 'ok' : '');
       return;
     }
 
@@ -3807,7 +3818,8 @@ root.addEventListener('click', async (e) => {
       if (!ids.length) { toast(T('لا يوجد عملاء'), 'err'); return; }
       const j = await api('attendance.bulk', { side: mySide(), date: S.date, present, clientIds: ids });
       await refresh(true);
-      toast((present ? T('تم تسجيل ') : T('تم إلغاء ')) + j.changed + T(' عميل'), 'ok');
+      if (j && j.queued) return; // الرسالة ظهرت من api()
+      toast((present ? T('تم تسجيل ') : T('تم إلغاء ')) + (j.changed || 0) + T(' عميل'), 'ok');
       return;
     }
 
@@ -3819,26 +3831,26 @@ root.addEventListener('click', async (e) => {
       const c = clients().find((x) => x.id === id);
       if (!c) return;
       const present = !datesOf(c).includes(date);
-      await api('attendance.set', { clientId: id, side: mySide(), date, present });
+      const r = await api('attendance.set', { clientId: id, side: mySide(), date, present });
       await refresh(true);
-      toast(present ? T('تم التسجيل ') + fmtDayMonth(date) : T('تم الحذف ') + fmtDayMonth(date), present ? 'ok' : '');
+      if (!r || !r.queued) toast(present ? T('تم التسجيل ') + fmtDayMonth(date) : T('تم الحذف ') + fmtDayMonth(date), present ? 'ok' : '');
       return;
     }
 
     if (act === 'add-att') {
       const date = document.getElementById('attDate').value;
       if (!date) { toast(T('اختر التاريخ'), 'err'); return; }
-      await api('attendance.set', { clientId: t.dataset.id, side: mySide(), date, present: true });
+      const r = await api('attendance.set', { clientId: t.dataset.id, side: mySide(), date, present: true });
       await refresh(true);
-      toast(T('تم تسجيل الحضور ') + fmtDayMonth(date), 'ok');
+      if (!r || !r.queued) toast(T('تم تسجيل الحضور ') + fmtDayMonth(date), 'ok');
       return;
     }
 
     if (act === 'del-att') {
       e.stopPropagation();
-      await api('attendance.set', { clientId: t.dataset.id, side: t.dataset.side, date: t.dataset.date, present: false });
+      const r = await api('attendance.set', { clientId: t.dataset.id, side: t.dataset.side, date: t.dataset.date, present: false });
       await refresh(true);
-      toast(T('تم حذف التاريخ'), '');
+      if (!r || !r.queued) toast(T('تم حذف التاريخ'), '');
       return;
     }
 
