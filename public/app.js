@@ -2783,6 +2783,21 @@ function meHtml() {
     </div>
 
     <div class="card">
+      <div class="card-title">${T("تثبيت التطبيق على الشاشة الرئيسية")}</div>
+      <div class="muted small" style="margin-bottom:12px; line-height:1.7;">
+        <b>📱 iPhone (Safari):</b><br>
+        1. افتح الرابط في متصفح <b>Safari</b> (لو فتحته من واتساب انسخه وافتحه في Safari).<br>
+        2. اضغط زر المشاركة بالأسفل.<br>
+        3. اختر <b>«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</b>.<br><br>
+        <b>🤖 Android (Chrome):</b><br>
+        1. افتح الرابط في متصفح <b>Google Chrome</b>.<br>
+        2. اضغط قائمة الثلاث نقاط <b>(⋮)</b> بالأعلى.<br>
+        3. اختر <b>«تثبيت التطبيق»</b> أو <b>«إضافة إلى الشاشة الرئيسية»</b>.
+      </div>
+      <button type="button" class="btn sm" data-act="share">${T("مشاركة الرابط لفتحه في المتصفح")}</button>
+    </div>
+
+    <div class="card">
       <div class="card-title">${T("اللغة")}</div>
       <div class="row" style="gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn sm ${window.PT_LANG === 'ar' ? '' : 'outline'}" data-act="lang" data-lang="ar">العربية</button>
