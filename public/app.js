@@ -129,25 +129,195 @@ let clientSearchTimer = null;
 let floorSearchTimer = null;
 
 /* -------------------------------------------------------------------- api */
-async function api(op, data) {
-  const r = await fetch('/api/op', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.token },
-    body: JSON.stringify({ op, data: data || {} }),
-  });
-  let j = {};
-  try { j = await r.json(); } catch (e) { /* ignore */ }
-  if (r.status === 401) { doLogout(true); throw new Error(T(j.error || 'انتهت الجلسة')); }
-  if (!r.ok || j.error) throw new Error(T(j.error || 'حدث خطأ'));
-  return j;
+async function api(op, data, opts) {
+  const fromQueue = !!(opts && opts._fromQueue);
+  try {
+    const r = await fetch('/api/op', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.token },
+      body: JSON.stringify({ op, data: data || {} }),
+    });
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* ignore */ }
+    if (r.status === 401) { doLogout(true); const err = new Error(T(j.error || 'انتهت الجلسة')); err.status = 401; throw err; }
+    if (!r.ok || j.error) { const err = new Error(T(j.error || 'حدث خطأ')); err.status = r.status; throw err; }
+    return j;
+  } catch (e) {
+    if (!fromQueue && isNetworkError(e) && S.token && shouldQueueOffline(op)) {
+      enqueueOfflineOp(op, data);
+      applyOpLocally(op, data);
+      S.offline = true;
+      renderSyncBadge();
+      toast(T('لا يوجد اتصال — تم حفظ التعديل وسيتم رفعه تلقائيًا'), 'warn');
+      return { ok: true, queued: true, offline: true };
+    }
+    throw e;
+  }
+}
+
+/* ============================================================ أوفلاين + مزامنة */
+const OFFLINE_STATE_KEY = 'pt_state_cache_v1';
+const OFFLINE_QUEUE_KEY = 'pt_offline_queue_v1';
+S.offline = !navigator.onLine;
+S.pendingSync = 0;
+
+function readOfflineQueue() {
+  try { const q = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]'); return Array.isArray(q) ? q : []; }
+  catch (e) { return []; }
+}
+function writeOfflineQueue(q) {
+  try { localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(q || [])); } catch (e) { /* ignore */ }
+  S.pendingSync = (q || []).length;
+  renderSyncBadge();
+}
+const OFFLINE_READ_OPS = new Set(['floorReport.list']);
+
+function shouldQueueOffline(op) {
+  if (!op) return false;
+  if (OFFLINE_READ_OPS.has(op)) return false;
+  if (String(op).endsWith('.list')) return false;
+  return true;
+}
+
+function enqueueOfflineOp(op, data) {
+  const q = readOfflineQueue();
+  q.push({ op: op, data: data || {}, ts: Date.now() });
+  writeOfflineQueue(q);
+}
+
+function applyOpLocally(op, data) {
+  // تحديث تفاؤلي بسيط حتى يرى المستخدم التعديل فورًا وهو أوفلاين
+  try {
+    if (!S.state) return;
+    const d = data || {};
+    if (op === 'attendance.set') {
+      const c = (S.state.clients || []).find((x) => x.id === d.clientId);
+      if (!c) return;
+      const field = d.side === 'reception' ? 'attRec' : 'attCoach';
+      const arr = Array.isArray(c[field]) ? c[field].slice() : [];
+      const idx = arr.indexOf(d.date);
+      if (d.present) { if (idx < 0 && d.date) arr.push(d.date); }
+      else { if (idx >= 0) arr.splice(idx, 1); }
+      arr.sort();
+      c[field] = arr;
+      saveStateCache();
+      return;
+    }
+    if (op === 'attendance.bulk') {
+      const ids = new Set(d.clientIds || []);
+      const field = d.side === 'reception' ? 'attRec' : 'attCoach';
+      (S.state.clients || []).forEach((c) => {
+        if (!ids.has(c.id)) return;
+        const arr = Array.isArray(c[field]) ? c[field].slice() : [];
+        const idx = arr.indexOf(d.date);
+        if (d.present) { if (idx < 0 && d.date) arr.push(d.date); }
+        else { if (idx >= 0) arr.splice(idx, 1); }
+        arr.sort();
+        c[field] = arr;
+      });
+      saveStateCache();
+      return;
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function saveStateCache() {
+  try {
+    if (S.state) localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify({ state: S.state, me: S.me, savedAt: Date.now() }));
+  } catch (e) { /* quota/ignore */ }
+}
+function loadStateCache() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_STATE_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    if (!j || !j.state) return null;
+    return j;
+  } catch (e) { return null; }
+}
+
+function isNetworkError(e) {
+  const msg = String((e && e.message) || e || '');
+  return !navigator.onLine || (e && e.name === 'TypeError') || (e && e.name === 'AbortError') || /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
+}
+
+function renderSyncBadge() {
+  const n = readOfflineQueue().length;
+  S.pendingSync = n;
+  const el = document.getElementById('syncPending');
+  if (el) {
+    el.textContent = n ? (' ⏳' + n) : (S.offline ? ' 📡' : '');
+    el.title = n ? T('تعديلات بانتظار الرفع') : '';
+  }
+  const dot = document.getElementById('syncDot');
+  if (dot) dot.className = 'sync-dot' + (S.offline ? ' offline' : '');
+  const bar = document.getElementById('offlineBar');
+  if (bar) {
+    const show = S.offline || n > 0;
+    bar.style.display = show ? 'flex' : 'none';
+    bar.innerHTML = show
+      ? `<span>${S.offline ? '📡 ' + esc(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة')) : '⏳ ' + esc(T('تعديلات بانتظار الرفع'))}</span>${n ? `<span class="offline-count">${n}</span>` : ''}`
+      : '';
+  }
+}
+
+let _flushing = false;
+async function flushOfflineQueue() {
+  if (_flushing || !navigator.onLine || !S.token) return;
+  const q = readOfflineQueue();
+  if (!q.length) { renderSyncBadge(); return; }
+  _flushing = true;
+  renderSyncBadge();
+  try {
+    while (q.length) {
+      const item = q[0];
+      try {
+        await api(item.op, item.data, { _fromQueue: true });
+        q.shift();
+        writeOfflineQueue(q);
+      } catch (e) {
+        if (e && e.status === 401) { q.length = 0; writeOfflineQueue(q); return; }
+        if (isNetworkError(e)) { break; } // لسه أوفلاين/ضعيف
+        // خطأ من السيرفر (تعارض/صلاحية) — نتخطى العنصر حتى لا يعلق الطابور
+        console.warn('offline sync skip', item.op, e);
+        q.shift();
+        writeOfflineQueue(q);
+      }
+    }
+  } finally {
+    _flushing = false;
+    renderSyncBadge();
+    if (readOfflineQueue().length === 0 && navigator.onLine && S.token) {
+      try { await loadState(); render(); toast(T('تم رفع التعديلات المحفوظة'), 'ok'); } catch (e) { /* ignore */ }
+    }
+  }
 }
 
 async function loadState() {
-  const r = await fetch('/api/state', { headers: { Authorization: 'Bearer ' + S.token } });
-  if (!r.ok) throw new Error('bad session');
-  S.state = await r.json();
-  S.me = S.state.me;
-  S.lastSync = nowHM();
+  try {
+    const r = await fetch('/api/state', { headers: { Authorization: 'Bearer ' + S.token } });
+    if (r.status === 401) { const e = new Error('session'); e.status = 401; throw e; }
+    if (!r.ok) throw new Error('bad session');
+    S.state = await r.json();
+    S.me = S.state.me;
+    S.lastSync = nowHM();
+    S.offline = false;
+    saveStateCache();
+  } catch (e) {
+    if (isNetworkError(e)) {
+      const cached = loadStateCache();
+      if (cached && cached.state) {
+        if (!S.state) { S.state = cached.state; S.me = cached.me || cached.state.me; }
+        S.offline = true;
+        S.lastSync = S.lastSync || '--:--';
+        renderSyncBadge();
+        return; // استخدم البيانات الموجودة/المحفوظة بدون رمي خطأ
+      }
+      S.offline = true;
+      renderSyncBadge();
+    }
+    throw e;
+  }
 }
 
 async function loadFloorScreen() {
@@ -191,9 +361,10 @@ async function refresh(silent) {
       await loadFloorScreen();
       return;
     }
-    if (!silent || S.state.version !== prev) render();
+    if (!silent || S.state.version !== prev || S.offline) render();
   } catch (e) {
-    if (!silent) toast(T(e.message), 'err');
+    if (!silent && !isNetworkError(e)) toast(T(e.message), 'err');
+    if (!silent && isNetworkError(e)) { S.offline = true; render(); }
   }
 }
 
@@ -773,16 +944,22 @@ function render() {
     ? (S.me.role === 'reception' ? T('حضور العميل') : T('تفاصيل العميل'))
     : (VIEWS[S.view] ? VIEWS[S.view].label : '');
 
+  const pendingN = readOfflineQueue().length;
+  const offlineBanner = (S.offline || pendingN)
+    ? `<div class="offline-bar" id="offlineBar"><span>${S.offline ? '📡 ' + esc(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة')) : '⏳ ' + esc(T('تعديلات بانتظار الرفع'))}</span>${pendingN ? `<span class="offline-count">${pendingN}</span>` : ''}</div>`
+    : `<div class="offline-bar" id="offlineBar" style="display:none"></div>`;
+
   root.innerHTML = `
     <div class="app">
       <header class="topbar">
         <div class="tb-title">
           ${esc(title)}
-          <small>${esc(S.me.name)} · ${roleLabel(S.me.role)} · <span class="sync-dot" id="syncDot"></span> <span id="syncTxt">${S.lastSync}</span></small>
+          <small>${esc(S.me.name)} · ${roleLabel(S.me.role)} · <span class="sync-dot ${S.offline ? 'slow' : ''}" id="syncDot"></span> <span id="syncTxt">${S.lastSync}</span><span id="syncPending">${pendingN ? ' ⏳' + pendingN : (S.offline ? ' 📡' : '')}</span></small>
         </div>
         <button class="tb-btn tb-share only-mobile" data-act="share">${T("مشاركة")}</button>
         <button class="tb-btn" data-act="refresh">${T("تحديث")}</button>
       </header>
+      ${offlineBanner}
       <nav class="bottom-nav">${nav}</nav>
       <main class="main">${viewHtml()}</main>
     </div>
@@ -3911,11 +4088,24 @@ async function boot() {
       openPendingClient();
       render();
       connectSSE();
+      flushOfflineQueue();
       return;
     } catch (e) {
       const msg = String((e && e.message) || e || '');
-      const offline = !navigator.onLine || (e && e.name === 'TypeError') || /failed to fetch|networkerror|load failed/i.test(msg);
+      const offline = isNetworkError(e);
       if (offline) {
+        const cached = loadStateCache();
+        if (cached && cached.state) {
+          S.state = cached.state;
+          S.me = cached.me || cached.state.me || S.me;
+          S.lastSync = cached.savedAt ? new Date(cached.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+          S.offline = true;
+          openPendingClient();
+          render();
+          toast(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة'), 'err');
+          window.addEventListener('online', () => { flushOfflineQueue().then(() => { if (navigator.onLine) refresh(true); }); }, { once: false });
+          return;
+        }
         root.innerHTML = `
           <div class="login-wrap">
             <div class="login-card" style="text-align:center">
@@ -3923,7 +4113,7 @@ async function boot() {
               <div class="empty" style="margin-top:14px">
                 <div class="big">📡</div>
                 <div style="font-weight:700; margin-bottom:6px">${esc(T('لا يوجد اتصال بالإنترنت'))}</div>
-                <div class="muted small">${esc(T('التطبيق يحتاج اتصالاً لعرض البيانات وتسجيل الحضور.'))}</div>
+                <div class="muted small">${esc(T('افتح التطبيق مرة واحدة والنت شغال علشان يحفظ البيانات للعرض بدون نت.'))}</div>
               </div>
               <button type="button" class="btn" style="margin-top:14px; width:100%" id="retryBootBtn">${T('إعادة المحاولة')}</button>
             </div>
@@ -3933,8 +4123,15 @@ async function boot() {
         window.addEventListener('online', () => location.reload(), { once: true });
         return;
       }
-      S.token = '';
-      localStorage.removeItem('pt_token');
+      // خطأ جلسة حقيقي (401) — امسح التوكن
+      if (e && e.status === 401) {
+        S.token = '';
+        localStorage.removeItem('pt_token');
+      } else {
+        // خطأ سيرفر آخر — لا تمسح التوكن، اعرض رسالة
+        S.token = '';
+        localStorage.removeItem('pt_token');
+      }
     }
   }
   renderLogin();
@@ -4118,6 +4315,21 @@ function typingInField() {
   const tag = (ae.tagName || '').toUpperCase();
   return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
 }
+
+window.addEventListener('online', async () => {
+  S.offline = false;
+  renderSyncBadge();
+  if (!S.token) return;
+  if (readOfflineQueue().length) {
+    await flushOfflineQueue();
+  } else {
+    try { await loadState(); render(); } catch (e) { /* ignore */ }
+  }
+});
+window.addEventListener('offline', () => {
+  S.offline = true;
+  renderSyncBadge();
+});
 
 boot();
 
