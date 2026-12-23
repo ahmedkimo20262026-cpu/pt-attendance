@@ -795,7 +795,8 @@ function renderLogin() {
       connectSSE();
       toast(T('أهلاً ') + j.me.name, 'ok');
     } catch (err) {
-      toast(T(err.message), 'err');
+      const offline = !navigator.onLine || (err && err.name === 'TypeError') || /failed to fetch|networkerror|load failed/i.test(String(err && err.message || err || ''));
+      toast(offline ? T('لا يوجد اتصال بالإنترنت — افتح التطبيق مرة والنت شغال وسجّل دخولك أولاً') : T(err.message), 'err');
       btn.disabled = false;
       btn.textContent = T('دخول');
       form.elements['pin'].value = '';

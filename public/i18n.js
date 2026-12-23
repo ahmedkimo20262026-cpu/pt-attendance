@@ -460,6 +460,7 @@
   "تعذر التجهيز — تأكد إن النت شغال وجرب تاني.": "Could not prepare — make sure you're online and try again.",
   "تعذر التجهيز": "Could not prepare",
   "افتح التطبيق مرة واحدة والنت شغال علشان يحفظ البيانات للعرض بدون نت.": "Open the app once while online so it can save data for offline viewing.",
+  "لا يوجد اتصال بالإنترنت — افتح التطبيق مرة والنت شغال وسجّل دخولك أولاً": "No internet connection — open the app once online and sign in first",
   "نظام متابعة الحضور والروتيشن — CrossFit Oxygen C2": "CrossFit Oxygen C2 attendance & rotation system",
   "عرض عملاء كابتن": "Show a captain's clients",
   "— اختر كابتن —": "— Select a captain —",
