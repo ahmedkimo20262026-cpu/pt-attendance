@@ -21,11 +21,12 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-const AR_DAYS = [T('الأحد'), T('الاثنين'), T('الثلاثاء'), T('الأربعاء'), T('الخميس'), T('الجمعة'), T('السبت')];
-const AR_MONTHS = [T('يناير'), T('فبراير'), T('مارس'), T('أبريل'), T('مايو'), T('يونيو'),
+/* نصوص تُترجم وقت تحميل الصفحة — نُعيد بنائها عند تغيير اللغة (rebuildTranslatedTexts) */
+let AR_DAYS = [T('الأحد'), T('الاثنين'), T('الثلاثاء'), T('الأربعاء'), T('الخميس'), T('الجمعة'), T('السبت')];
+let AR_MONTHS = [T('يناير'), T('فبراير'), T('مارس'), T('أبريل'), T('مايو'), T('يونيو'),
   T('يوليو'), T('أغسطس'), T('سبتمبر'), T('أكتوبر'), T('نوفمبر'), T('ديسمبر')];
-const FLOOR_TASKS = [T('تكيفات'), T('إضاءة'), T('ستاير'), T('نظافة'), T('أرضيات'), T('مرايات'), T('أجهزة'), T('البار'), T('خشب'), T('زرع'), T('الضامبل'), T('الاكسسوارات')];
-const FLOOR_STATUSES = [
+let FLOOR_TASKS = [T('تكيفات'), T('إضاءة'), T('ستاير'), T('نظافة'), T('أرضيات'), T('مرايات'), T('أجهزة'), T('البار'), T('خشب'), T('زرع'), T('الضامبل'), T('الاكسسوارات')];
+let FLOOR_STATUSES = [
   { id: 'good', label: T('سليم / تم') },
   { id: 'cleaning', label: T('يحتاج نظافة') },
   { id: 'maintenance', label: T('يحتاج صيانة') },
@@ -723,7 +724,7 @@ function filteredClients() {
 }
 
 /* ------------------------------------------------------------- navigation */
-const VIEWS = {
+let VIEWS = {
   home: { label: T('الحضور'), ico: '✓' },
   clients: { label: T('العملاء'), ico: '👥' },
   rotation: { label: T('روتيشن العملاء'), ico: '↻', rotation: true },
@@ -1618,7 +1619,7 @@ function planPhotoDeleteBtn(clientId, kind, mealIndex) {
   return `<button type="button" class="btn xs danger" data-act="delete-plan-photo" data-client-id="${esc(clientId)}" data-photo-kind="${kind}"${indexAttr} aria-label="${T("حذف")} ${label}">${T("حذف الصورة")}</button>`;
 }
 
-const MEASUREMENT_FIELDS = [
+let MEASUREMENT_FIELDS = [
   { key: 'age', label: T('السن') },
   { key: 'armRight', label: T('الذراع الايمن') },
   { key: 'armLeft', label: T('الذراع الايسر') },
@@ -1631,7 +1632,7 @@ const MEASUREMENT_FIELDS = [
   { key: 'glutes', label: T('عضلات المؤخرة') },
   { key: 'calves', label: T('السمانة') },
 ];
-const MEASUREMENT_SIDE_FIELDS = MEASUREMENT_FIELDS.filter(({ key }) => key !== 'age');
+let MEASUREMENT_SIDE_FIELDS = MEASUREMENT_FIELDS.filter(({ key }) => key !== 'age');
 
 function measurementSide(nt, side) {
   const m = nt && nt.measurements && typeof nt.measurements === 'object' ? nt.measurements : {};
@@ -1870,7 +1871,7 @@ function parseTrainingPlan(nt) {
   return { type, days, dates, sets, reps };
 }
 
-const TRAINING_SPLIT_DAYS = {
+let TRAINING_SPLIT_DAYS = {
   ppl: [
     { key: 'push', label: T('Push (دفع)') },
     { key: 'pull', label: T('Pull (سحب)') },
@@ -2663,7 +2664,7 @@ function deletionLogMgrHtml() {
 }
 
 /* ------------------------------------------------------------------- me */
-const DISCOUNT_DAY_OPTIONS = [
+let DISCOUNT_DAY_OPTIONS = [
   { days: 0.25, label: T('ربع يوم') },
   { days: 0.5, label: T('نصف يوم') },
   { days: 0.75, label: T('3/4 يوم') },
@@ -3903,6 +3904,88 @@ async function boot() {
   }
   renderLogin();
 }
+
+/* ============================================================ تغيير اللغة
+   النصوص المترجمة عند تحميل الصفحة (الأيام/الشهور/التسميات) تُعاد بناؤها
+   فور تبديل اللغة حتى لا يبقى أي نص باللغة القديمة */
+function rebuildTranslatedTexts() {
+  AR_DAYS = [T('الأحد'), T('الاثنين'), T('الثلاثاء'), T('الأربعاء'), T('الخميس'), T('الجمعة'), T('السبت')];
+  AR_MONTHS = [T('يناير'), T('فبراير'), T('مارس'), T('أبريل'), T('مايو'), T('يونيو'),
+    T('يوليو'), T('أغسطس'), T('سبتمبر'), T('أكتوبر'), T('نوفمبر'), T('ديسمبر')];
+  FLOOR_TASKS = [T('تكيفات'), T('إضاءة'), T('ستاير'), T('نظافة'), T('أرضيات'), T('مرايات'), T('أجهزة'), T('البار'), T('خشب'), T('زرع'), T('الضامبل'), T('الاكسسوارات')];
+  FLOOR_STATUSES = [
+    { id: 'good', label: T('سليم / تم') },
+    { id: 'cleaning', label: T('يحتاج نظافة') },
+    { id: 'maintenance', label: T('يحتاج صيانة') },
+  ];
+  VIEWS = {
+    home: { label: T('الحضور'), ico: '✓' },
+    clients: { label: T('العملاء'), ico: '👥' },
+    rotation: { label: T('روتيشن العملاء'), ico: '↻', rotation: true },
+    floor: { label: T('مهام الفلور'), ico: '🧰', floor: true },
+    plans: { label: T('تغذية وتدريب'), ico: '🥗' },
+    discounts: { label: T('الخصومات'), ico: '📉' },
+    compare: { label: T('المقارنة'), ico: '⚖', mgr: true },
+    manage: { label: T('الإدارة'), ico: '⚙', mgr: true },
+    me: { label: T('حسابي'), ico: '👤' },
+  };
+  MEASUREMENT_FIELDS = [
+    { key: 'age', label: T('السن') },
+    { key: 'armRight', label: T('الذراع الايمن') },
+    { key: 'armLeft', label: T('الذراع الايسر') },
+    { key: 'shoulder', label: T('الكتف') },
+    { key: 'chest', label: T('الصدر') },
+    { key: 'back', label: T('الظهر') },
+    { key: 'belly', label: T('البطن') },
+    { key: 'legRight', label: T('الرجل اليمنى') },
+    { key: 'legLeft', label: T('الرجل اليسرى') },
+    { key: 'glutes', label: T('عضلات المؤخرة') },
+    { key: 'calves', label: T('السمانة') },
+  ];
+  MEASUREMENT_SIDE_FIELDS = MEASUREMENT_FIELDS.filter(({ key }) => key !== 'age');
+  TRAINING_SPLIT_DAYS = {
+    ppl: [
+      { key: 'push', label: T('Push (دفع)') },
+      { key: 'pull', label: T('Pull (سحب)') },
+      { key: 'leg', label: T('Leg (أرجل)') },
+    ],
+    upper_lower: [
+      { key: 'upper', label: T('Upper (علوي)') },
+      { key: 'lower', label: T('Lower (سفلي)') },
+    ],
+    full_body: [
+      { key: 'fullBody', label: T('Full Body (جسم بالكامل)') },
+    ],
+    custom: [
+      { key: 'custom', label: T('Custom (مخصص)') },
+    ],
+  };
+  DISCOUNT_DAY_OPTIONS = [
+    { days: 0.25, label: T('ربع يوم') },
+    { days: 0.5, label: T('نصف يوم') },
+    { days: 0.75, label: T('3/4 يوم') },
+    { days: 1, label: T('يوم') },
+    { days: 2, label: T('يومين') },
+    { days: 3, label: T('3 أيام') },
+    { days: 4, label: T('4 أيام') },
+    { days: 5, label: T('5 أيام') },
+  ];
+}
+
+/* يستدعاه i18n.js فور تغيير اللغة */
+window.__onLangChange = function () {
+  try { rebuildTranslatedTexts(); } catch (e) { /* ignore */ }
+  document.title = T('CrossFit Oxygen C2 — نظام متابعة الحضور والروتيشن');
+  /* لو نافذة منبثقة مفتوحة نترك الصفحة كما هي حتى لا نضيّع ما يُكتب فيها */
+  const modalOpen = !!document.querySelector('.modal-back');
+  if (!modalOpen) {
+    try {
+      if (S.token) render();
+      else renderLogin();
+    } catch (e) { /* ignore */ }
+  }
+  toast(T('تم تغيير اللغة'), 'ok');
+};
 
 /* ============================================================ مشاركة من الموبايل */
 async function shareCurrent() {

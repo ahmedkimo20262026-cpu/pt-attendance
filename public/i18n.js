@@ -445,6 +445,7 @@
   "مشاركة": "Share",
   "تعذرت المشاركة": "Could not share",
   "انسخ الرابط": "Copy the link",
+  "تم تغيير اللغة": "Language changed",
   "نظام متابعة الحضور والروتيشن — CrossFit Oxygen C2": "CrossFit Oxygen C2 attendance & rotation system",
   "عرض عملاء كابتن": "Show a captain's clients",
   "— اختر كابتن —": "— Select a captain —",
@@ -782,13 +783,18 @@
     var el = document.documentElement;
     el.lang = window.PT_LANG;
     el.dir = window.PT_LANG === 'en' ? 'ltr' : 'rtl';
+    document.title = window.T('CrossFit Oxygen C2 — نظام متابعة الحضور والروتيشن');
+    // أعد بناء النصوص المترجمة وإعادة رسم الصفحة (يوفّره app.js)
+    if (typeof window.__onLangChange === 'function') {
+      try { window.__onLangChange(); } catch (e) { /* ignore */ }
+    }
   };
 
   function applyDocLang() {
     var el = document.documentElement;
     el.lang = lang;
     el.dir = lang === 'en' ? 'ltr' : 'rtl';
-    if (lang === 'en') document.title = window.T('CrossFit Oxygen C2 — نظام متابعة الحضور والروتيشن');
+    document.title = window.T('CrossFit Oxygen C2 — نظام متابعة الحضور والروتيشن');
   }
 
   if (document.documentElement) applyDocLang();
