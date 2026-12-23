@@ -87,7 +87,7 @@ function roleLabel(r) {
 
 /* ------------------------------------------------------------------ state */
 const S = {
-  token: localStorage.getItem('pt_token') || '',
+  token: localStorage.getItem('pt_token') || localStorage.getItem('pt-token') || '',
   me: null,
   state: null,
   users: [],
@@ -238,7 +238,20 @@ function loadStateCache() {
 
 function isNetworkError(e) {
   const msg = String((e && e.message) || e || '');
-  return !navigator.onLine || (e && e.name === 'TypeError') || (e && e.name === 'AbortError') || /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
+  return !navigator.onLine || (e && e.name === 'TypeError') || (e && e.name === 'AbortError') || /failed to fetch|networkerror|load failed|network request failed|aborted/i.test(msg);
+}
+
+async function fetchWithTimeout(url, opts, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 6000);
+  try {
+    const r = await fetch(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
+    clearTimeout(timer);
+    return r;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
 }
 
 function renderSyncBadge() {
@@ -295,7 +308,7 @@ async function flushOfflineQueue() {
 
 async function loadState() {
   try {
-    const r = await fetch('/api/state', { headers: { Authorization: 'Bearer ' + S.token } });
+    const r = await fetchWithTimeout('/api/state', { headers: { Authorization: 'Bearer ' + S.token } }, 6000);
     if (r.status === 401) { const e = new Error('session'); e.status = 401; throw e; }
     if (!r.ok) throw new Error('bad session');
     S.state = await r.json();
@@ -423,7 +436,7 @@ async function syncFromServer(knownVersion) {
 
 async function loadUsers() {
   try {
-    const r = await fetch('/api/users');
+    const r = await fetchWithTimeout('/api/users', {}, 6000);
     if (!r.ok) throw new Error(T('تعذر تحميل حسابات الدخول'));
     const users = await r.json();
     if (!Array.isArray(users)) throw new Error(T('استجابة حسابات الدخول غير صالحة'));
@@ -440,7 +453,7 @@ async function loadUsers() {
 
 async function loadPublicClients() {
   try {
-    const r = await fetch('/api/public/clients');
+    const r = await fetchWithTimeout('/api/public/clients', {}, 6000);
     if (r.ok) {
       S.publicClients = await r.json();
       try { localStorage.setItem('pt_pubclients_cache', JSON.stringify(S.publicClients)); } catch (e) {}
@@ -788,6 +801,7 @@ function renderLogin() {
       if (!r.ok) throw new Error(T(j.error || 'خطأ في الدخول'));
       S.token = j.token;
       localStorage.setItem('pt_token', j.token);
+      localStorage.setItem('pt-token', j.token);
       await loadState();
       S.view = 'home';
       openPendingClient();
@@ -819,6 +833,7 @@ async function doLogout(silent) {
   S.me = null;
   disconnectSSE();
   localStorage.removeItem('pt_token');
+  localStorage.removeItem('pt-token');
   try {
     await loadUsers();
   } catch (e) {
@@ -4177,10 +4192,12 @@ async function boot() {
       if (e && e.status === 401) {
         S.token = '';
         localStorage.removeItem('pt_token');
+  localStorage.removeItem('pt-token');
       } else {
         // خطأ سيرفر آخر — لا تمسح التوكن، اعرض رسالة
         S.token = '';
         localStorage.removeItem('pt_token');
+  localStorage.removeItem('pt-token');
       }
     }
   }
