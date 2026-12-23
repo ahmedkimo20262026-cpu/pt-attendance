@@ -3901,11 +3901,48 @@ async function boot() {
   renderLogin();
 }
 
+/* ============================================================ تحديث تلقائي
+   لو نزّل السيرفر نسخة أحدث من الواجهة نعرض شريط "يتوفر تحديث جديد" */
+function currentAppVersion() {
+  const m = document.querySelector('meta[name="app-version"]');
+  return m ? m.content : '';
+}
+
+function showUpdateBar() {
+  if (document.getElementById('updateBar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'updateBar';
+  bar.className = 'update-bar';
+  bar.innerHTML =
+    `<span>📱 ${T('يتوفر تحديث جديد — اضغط لتحديث الصفحة وعرض آخر نسخة')}</span>` +
+    `<button type="button" class="btn" id="updateNowBtn">${T('تحديث الآن')}</button>` +
+    `<button type="button" class="btn ghost" id="updateLaterBtn">${T('لاحقًا')}</button>`;
+  document.body.appendChild(bar);
+  document.getElementById('updateNowBtn').addEventListener('click', () => location.reload());
+  document.getElementById('updateLaterBtn').addEventListener('click', () => bar.remove());
+}
+
+async function checkForUpdate() {
+  if (document.getElementById('updateBar')) return;
+  try {
+    const r = await fetch('/index.html', { cache: 'no-store' });
+    const html = await r.text();
+    const m = html.match(/name="app-version" content="([^"]+)"/);
+    const mine = currentAppVersion();
+    if (m && m[1] && mine && m[1] !== mine) showUpdateBar();
+  } catch (e) { /* offline */ }
+}
+
 /* polling to stay in sync across devices (fallback for SSE) */
 setInterval(syncFromServer, 20000);
 
+/* فحص نسخة الواجهة كل دقيقة + عند العودة للصفحة */
+setInterval(checkForUpdate, 60000);
+setTimeout(checkForUpdate, 4000);
+
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.token) refresh(true);
+  if (!document.hidden) checkForUpdate();
 });
 
 /* don't yank focus out of a field the user is typing in */

@@ -12,6 +12,26 @@ const os = require('os');
 const ROOT = __dirname;
 const PUB = path.join(ROOT, 'public');
 const DATA = path.join(ROOT, 'data');
+
+/* بصمة نسخة الواجهة — تتغيّر تلقائيًا مع أي تعديل في ملفات public.
+ * بيتم حقنها في روابط الملفات (?v=...) حتى يفتح أي جهاز أحدث نسخة فورًا. */
+function computeAssetVersion() {
+  const hash = crypto.createHash('sha1');
+  for (const f of ['index.html', 'app.js', 'style.css', 'i18n.js']) {
+    try { hash.update(fs.readFileSync(path.join(PUB, f))); } catch (e) { hash.update('|' + f); }
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+const ASSET_VERSION = computeAssetVersion();
+
+function renderIndexHtml(buf) {
+  return String(buf)
+    .replace('{{VERSION}}', ASSET_VERSION)
+    .replace(
+      /(href|src)="([^"]+\.(?:css|js|jpeg|jpg|png|svg|ico))"/g,
+      (match, attr, file) => (file.indexOf('?') >= 0 ? match : attr + '="' + file + '?v=' + ASSET_VERSION + '"')
+    );
+}
 const BACKUPS = path.join(ROOT, 'backups');
 const BACKUP_KEEP = 1000;          // آخر عدد النسخ الاحتياطية التلقائية
 const BACKUP_MAX_AGE_DAYS = 180;   // واحذف الأقدم من هذا العمر
@@ -1500,17 +1520,30 @@ function serveStatic(req, res, urlPath) {
   if (!full.startsWith(PUB)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
+  const isIndex = rel === '/index.html';
   fs.readFile(full, (err, buf) => {
     if (err) {
       // SPA fallback
       fs.readFile(path.join(PUB, 'index.html'), (e2, b2) => {
         if (e2) { res.writeHead(404); res.end('Not found'); return; }
-        res.writeHead(200, { 'Content-Type': MIME['.html'] });
-        res.end(b2);
+        res.writeHead(200, {
+          'Content-Type': MIME['.html'],
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        });
+        res.end(renderIndexHtml(b2));
       });
       return;
     }
     const ext = path.extname(full).toLowerCase();
+    if (isIndex) {
+      /* الصفحة الرئيسية تُقدَّم دائمًا بلا كاش حتى يفتح أي جهاز أحدث نسخة */
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      });
+      res.end(renderIndexHtml(buf));
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
