@@ -1567,7 +1567,8 @@ function serveStatic(req, res, urlPath, search) {
   /* الملفات المحدّثة بالبصمة (?v=hash) لا تتغيّر أبدًا → كاش دائم للأسرع */
   const versioned = /(?:^|\?)v=/.test(String(search || ''));
   const ext = path.extname(full).toLowerCase() || '.html';
-  const cache = isIndex
+  const isSw = rel === '/sw.js';
+  const cache = (isIndex || isSw)
     ? 'no-store, no-cache, must-revalidate'
     : (versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
 

@@ -2972,6 +2972,8 @@ function meHtml() {
         3. اختر <b>«تثبيت التطبيق»</b> أو <b>«إضافة إلى الشاشة الرئيسية»</b>.
       </div>
       <button type="button" class="btn sm" data-act="share">${T("مشاركة الرابط لفتحه في المتصفح")}</button>
+      <button type="button" class="btn sm outline" data-act="prepare-offline" style="margin-top:8px">${T("تجهيز العمل بدون إنترنت")}</button>
+      <div class="muted small" id="offlineReadyStatus" style="margin-top:8px"></div>
     </div>
 
     <div class="card">
@@ -3591,6 +3593,34 @@ root.addEventListener('click', async (e) => {
     if (act === 'lang') { setPtLang(t.dataset.lang); return; }
 
     if (act === 'share') { await shareCurrent(); return; }
+
+    if (act === 'prepare-offline') {
+      const btn = t;
+      const status = document.getElementById('offlineReadyStatus');
+      btn.disabled = true;
+      if (status) status.textContent = T('جارٍ تجهيز الملفات...');
+      try {
+        saveStateCache();
+        if ('serviceWorker' in navigator) {
+          try { await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }); } catch (e) { /* ignore */ }
+          const reg = await navigator.serviceWorker.ready;
+          if (reg && reg.active) { try { reg.active.postMessage({ type: 'PRECACHE' }); } catch (e) {} }
+        }
+        // warm key assets in cache
+        const urls = ['/', '/index.html', '/manifest.webmanifest', '/brand-160.jpg'];
+        await Promise.all(urls.map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
+        // refetch current page assets
+        await new Promise((r) => setTimeout(r, 800));
+        if (status) status.textContent = T('✅ تم تجهيز التطبيق. افتحه مرة والنت شغال ثم جرّب بدون نت.');
+        toast(T('تم تجهيز التطبيق للعمل بدون إنترنت'), 'ok');
+      } catch (e) {
+        if (status) status.textContent = T('تعذر التجهيز — تأكد إن النت شغال وجرب تاني.');
+        toast(T('تعذر التجهيز'), 'err');
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
 
     if (act === 'side') { S.side = t.dataset.side; render(); return; }
 
