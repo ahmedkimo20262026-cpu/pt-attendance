@@ -381,9 +381,16 @@
   "كارديو (إضافة": "Cardio (addition",
   "<span class=\"muted\">لم تتم إضافة نظام تدريبي بعد.</span>": "<span class=\"muted\">No training plan added yet.</span>",
   "اختر العميل": "Choose client",
+  "اختر الكابتن": "Choose captain",
+  "اختر الكابتن أولًا لعرض عملائه": "Choose a captain first to see their clients",
+  "اختر الكابتن ثم العميل لعرض نظامه الغذائي والتدريبي": "Choose the captain then the client to view their nutrition and training plan",
+  "اختر الكابتن ثم العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء": "Choose the captain then the client first to view or add their nutrition and training plan. The plan is saved inside the client's file and appears on the clients page",
+  "لا يوجد عملاء لهذا الكابتن تم إنشاء نظام لهم بعد": "This captain has no clients with a plan created yet",
   "بدون كود": "no code",
   "النظام الغذائي والنظام التدريبي": "Nutrition & Training Plan",
   "للعرض فقط — التعديل متاح للمدير والكباتن": "View only — editing is available to managers and captains",
+  "للعرض فقط — التعديل متاح للكباتن": "View only — editing is available to captains",
+  "للعرض فقط — الأنظمة ينشئها الكباتن. يمكنك مشاهدة الأنظمة المعموله من كل الكباتن، أما الإنشاء والتعديل فمن الكابتن": "View only — systems are created by captains. You can view the systems made by all captains, while creation and editing belong to the captain.",
   "اختر عميلًا لعرض نظامه الغذائي والتدريبي": "Choose a client to view their nutrition and training plan",
   "اختر العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء": "Choose the client first to view or add their nutrition and training plan. The plan is saved inside the client's file and appears on the clients page",
   "العميل المحدد": "Selected client",
@@ -431,6 +438,11 @@
   "لا يوجد رقم هاتف": "No phone number",
   "تاريخ التوزيع": "Distribution date",
   "غير محدد": "Not set",
+  "عرض عملاء كابتن": "Show a captain's clients",
+  "— اختر كابتن —": "— Select a captain —",
+  "اختر كابتنًا لعرض عدد عملائه الموزّعين وقائمتهم": "Select a captain to see how many clients were distributed to them and their list",
+  "عميل موزّع على": "client(s) distributed to",
+  "لا يوجد عملاء موزّعون على هذا الكابتن": "No clients distributed to this captain",
   "النشاط والتسجيل": "Activity & registration",
   "الحسابات": "Accounts",
   "الإعدادات": "Settings",
@@ -600,6 +612,21 @@
   "حذف هذا الحساب؟": "Delete this account?",
   "خطأ": "Error",
   "اسم عميل الروتيشن": "Rotation client name",
+  "ID العميل": "Client ID",
+  "مثال: 1116": "e.g. 1116",
+  "اشترك برايفت": "Private subscription",
+  "اشترك في قسم العملاء - برايفت": "Subscribed in the clients section - private",
+  "تحليل الروتيشن": "Rotation analysis",
+  "اختر الكابتن والفترة الزمنية لمعرفة إجمالي العملاء الموزّعين، وكم منهم اشترك برايفت وكم لم يشترك.": "Choose the captain and the time period to see the total distributed clients, how many subscribed privately and how many did not.",
+  "من تاريخ": "From date",
+  "إلى تاريخ": "To date",
+  "لا يوجد عملاء موزّعون في هذه الفترة": "No clients distributed in this period",
+  "إجمالي العملاء الموزّعين": "Total distributed clients",
+  "اشتركوا برايفت": "Subscribed privately",
+  "لم يشتركوا": "Not subscribed",
+  "قائمة المشتركين برايفت": "List of private subscribers",
+  "جدّد خلال الفترة": "Renewed in this period",
+  "لم يجدّد خلال الفترة": "Did not renew in this period",
   "بدون كابتن": "No captain",
   "<option value=\"auto\" selected>توزيع تلقائي حسب الروتيشن</option>": "<option value=\"auto\" selected>Auto distribution by rotation</option>",
   "هذا السجل خاص بالروتيشن فقط؛ تعديله لا يؤثر على أي سجل آخر.": "This record is for rotation only; editing it does not affect any other record.",
@@ -735,14 +762,18 @@
   window.PT_LANG = lang;
 
   window.T = function (s) {
-    if (lang !== 'en' || s === null || s === undefined) return s;
+    var currentLang = window.PT_LANG;
+    if (currentLang !== 'en' || s === null || s === undefined) return s;
     var v = EN[s];
     return v === undefined || v === '' ? s : v;
   };
 
   window.setPtLang = function (next) {
-    try { localStorage.setItem(LANG_KEY, next === 'en' ? 'en' : 'ar'); } catch (e) { /* ignore */ }
-    location.reload();
+    try { localStorage.setItem(LANG_KEY, next === 'en' ? 'en' : 'ar'); window.PT_LANG = next === 'en' ? 'en' : 'ar'; } catch (e) { /* ignore */ }
+    // Apply dir/lang with minimal DOM write — no reload, instant language switch
+    var el = document.documentElement;
+    el.lang = window.PT_LANG;
+    el.dir = window.PT_LANG === 'en' ? 'ltr' : 'rtl';
   };
 
   function applyDocLang() {

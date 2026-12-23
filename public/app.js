@@ -114,6 +114,11 @@ const S = {
   cmpCap: 'all',
   cmpStatus: 'all',
   plansClientId: '',
+  plansCaptainId: '',
+  rotationPick: 'all',
+  analysisCap: 'all',
+  analysisFrom: todayStr().slice(0, 4) + '-01-01',
+  analysisTo: todayStr().slice(0, 4) + '-12-31',
   loginRole: 'coach',
   loginName: '',
   lastSync: '',
@@ -638,6 +643,42 @@ function captainName(id) {
 }
 function clients() { return (S.state && S.state.clients) || []; }
 function rotationClients() { return (S.state && S.state.rotationClients) || []; }
+
+/* توحيد الاسم للمقارنة: إزالة التشكيل والهمزات والمسافات */
+function normClientName(s) {
+  return String(s || '')
+    .replace(/[\u064B-\u0652\u0670]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/[ىي]/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/\s+/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/* هل عميل الروتيشن ده اشتراك في قسم العملاء؟ بيرجع بيانات العميل لو موجود */
+function rotationSubscribedClient(rc) {
+  const n = normClientName(rc && rc.name);
+  if (n.length < 3) return null;
+  let prefix = null;
+  for (const c of clients()) {
+    if (c.active === false) continue;
+    const cn = normClientName(c.name);
+    if (cn.length < 3) continue;
+    if (cn === n) return c;
+    if (!prefix && (n.startsWith(cn) || cn.startsWith(n))) prefix = c;
+  }
+  return prefix;
+}
+
+/* هل العميل سجّل حضورًا (جدّد) خلال الفترة المحددة؟ */
+function clientRenewedInPeriod(c, from, to) {
+  if (!c) return false;
+  const dates = [].concat(c.attCoach || [], c.attRec || []);
+  return dates.some((d) => d && (!from || d >= from) && (!to || d <= to));
+}
 
 function mySide() {
   if (S.me.role === 'coach') return 'coach';
@@ -1701,7 +1742,8 @@ function planResultsReadHtml(nt, deleteClientId) {
 
 function clientPlanHtml(c) {
   const nt = c.nutritionTraining;
-  const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
+  /* الإنشاء والتعديل والحذف للكابتن فقط — المدير يعرض فقط */
+  const canEdit = S.me.role === 'coach';
   const editBtn = canEdit
     ? `<button class="btn xs outline" data-act="edit-plan" data-id="${esc(c.id)}">${nt ? T('تعديل النظام') : T('إضافة نظام')}</button>`
     : '';
@@ -1710,10 +1752,18 @@ function clientPlanHtml(c) {
     : '';
   const sendBtn = `<button class="btn xs outline" data-act="send-client" data-id="${esc(c.id)}">${T("إرسال للعميل")}</button>`;
   const headActions = `<span style="display:inline-flex;gap:6px;flex-wrap:wrap">${editBtn}${deleteBtn}${sendBtn}</span>`;
+  const clientHead = `
+      <div class="plan-client-name">
+        <span class="avatar">👤</span>
+        <span class="nm">${esc(c.name)}</span>
+        ${c.code ? `<span class="code" dir="ltr">${esc(c.code)}</span>` : ''}
+        ${c.captainId ? `<span class="cap">${T("الكابتن")}: ${esc(captainName(c.captainId))}</span>` : ''}
+      </div>`;
   if (!nt) {
     return `
       <div class="card client-plan-card">
         <div class="card-title">${T("النظام الغذائي والتدريبي")} <span class="spacer"></span>${headActions}</div>
+        ${clientHead}
         <div class="note">${T("لم يتم حفظ نظام غذائي أو تدريبي لهذا العميل بعد")}.</div>
       </div>`;
   }
@@ -1729,6 +1779,7 @@ function clientPlanHtml(c) {
   return `
     <div class="card client-plan-card">
       <div class="card-title">${T("النظام الغذائي والتدريبي")} <span class="spacer"></span>${headActions}</div>
+      ${clientHead}
       <div class="row-sub" style="margin-bottom:10px">
         ${nt.nutritionDate ? `${T("تاريخ النظام")}: ${esc(nt.nutritionDate)}` : ''}
         ${nt.nutritionDate && updated ? ' · ' : ''}
@@ -1951,7 +2002,9 @@ function trainingReadHtml(nt) {
 }
 
 function plansHtml() {
-  const canEdit = S.me.role === 'manager' || S.me.role === 'coach';
+  /* إنشاء النظام وتعديله من الكباتن فقط — المدير والريسيبشن للعرض فقط */
+  const canEdit = S.me.role === 'coach';
+  const isManager = S.me.role === 'manager';
   const list = clients();
   if (S.plansClientId && !list.some((c) => c.id === S.plansClientId)) S.plansClientId = '';
   const chosenId = S.plansClientId || '';
@@ -1962,25 +2015,50 @@ function plansHtml() {
     : '';
   const parsed = parsePlanMeals(nt);
   const trainingPlan = parseTrainingPlan(nt);
+
+  /* مربع الكابتن: اختيار الكابتن أولًا ثم عرض عملائه فقط */
+  if (client && client.captainId && S.plansCaptainId !== client.captainId) S.plansCaptainId = client.captainId;
+  const allCaptains = captains();
+  const captainOptions = isManager ? allCaptains : allCaptains.filter((c) => c.id === S.me.refId);
+  if (S.plansCaptainId && !captainOptions.some((c) => c.id === S.plansCaptainId)) S.plansCaptainId = '';
+  const chosenCaptainId = S.plansCaptainId || '';
+  const hasPlan = (c) => !!c.nutritionTraining;
+  const captainClientsOf = (id) => list.filter((c) => c.captainId === id && (canEdit || hasPlan(c) || c.id === chosenId));
+  const captainClients = chosenCaptainId ? captainClientsOf(chosenCaptainId) : [];
   const selectorHtml = `
+    <div class="field" style="margin-bottom:12px">
+      <label for="planCaptainSelect">${T("الكابتن")}</label>
+      <select id="planCaptainSelect" class="chip-select" style="width:100%">
+        <option value="">— ${T("اختر الكابتن")} —</option>
+        ${captainOptions.map((c) => {
+          const n = captainClientsOf(c.id).length;
+          return `<option value="${esc(c.id)}" ${chosenCaptainId === c.id ? 'selected' : ''}>${esc(c.name)} (${n} ${T("عميل")})</option>`;
+        }).join('')}
+      </select>
+    </div>
+    ${chosenCaptainId ? `
     <div class="field" style="margin-bottom:12px">
       <label for="planClientSelect">${T("العميل")}</label>
       <select id="planClientSelect" class="chip-select" style="width:100%">
         <option value="">— ${T("اختر العميل")} —</option>
-        ${list.map((c) => `<option value="${esc(c.id)}" ${chosenId === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.code || T('بدون كود'))})</option>`).join('')}
+        ${captainClients.map((c) => `<option value="${esc(c.id)}" ${chosenId === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.code || T('بدون كود'))})</option>`).join('')}
       </select>
-    </div>`;
+      ${!canEdit && !captainClients.length
+        ? `<div class="note">${T("لا يوجد عملاء لهذا الكابتن تم إنشاء نظام لهم بعد")}</div>` : ''}
+    </div>` : `<div class="note">${T("اختر الكابتن أولًا لعرض عملائه")}</div>`}`;
 
   if (!canEdit) {
     return `
       <div class="card plans-panel">
         <div class="card-title">${T("النظام الغذائي والنظام التدريبي")}</div>
         ${selectorHtml}
-        <div class="note">${T("للعرض فقط — التعديل متاح للمدير والكباتن")}.</div>
+        <div class="note">${isManager
+          ? T("للعرض فقط — الأنظمة ينشئها الكباتن. يمكنك مشاهدة الأنظمة المعموله من كل الكباتن، أما الإنشاء والتعديل فمن الكابتن")
+          : T("للعرض فقط — التعديل متاح للكباتن")}.</div>
       </div>
       ${client
         ? clientPlanHtml(client)
-        : `<div class="card"><div class="empty">${T("اختر عميلًا لعرض نظامه الغذائي والتدريبي")}</div></div>`}`;
+        : `<div class="card"><div class="empty">${T("اختر الكابتن ثم العميل لعرض نظامه الغذائي والتدريبي")}</div></div>`}`;
   }
 
   if (!client) {
@@ -1988,7 +2066,7 @@ function plansHtml() {
       <div class="card plans-panel">
         <div class="card-title">${T("النظام الغذائي والنظام التدريبي")}</div>
         ${selectorHtml}
-        <div class="note">${T("اختر العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء")}.</div>
+        <div class="note">${T("اختر الكابتن ثم العميل أولًا لعرض أو إضافة نظامه الغذائي والتدريبي. يتم حفظ النظام داخل ملف العميل ويظهر في صفحة العملاء")}.</div>
       </div>`;
   }
 
@@ -1996,7 +2074,12 @@ function plansHtml() {
     <div class="card plans-panel">
       <div class="card-title">${T("النظام الغذائي والنظام التدريبي")}</div>
       ${selectorHtml}
-      <div class="row-sub" style="margin-bottom:10px">${T("العميل المحدد")}: <strong>${esc(client.name)}</strong> (${esc(client.code || '—')})</div>
+      <div class="plan-client-name">
+        <span class="avatar">👤</span>
+        <span class="nm">${esc(client.name)}</span>
+        ${client.code ? `<span class="code" dir="ltr">${esc(client.code)}</span>` : ''}
+        ${client.captainId ? `<span class="cap">${T("الكابتن")}: ${esc(captainName(client.captainId))}</span>` : ''}
+      </div>
       <div class="note" style="margin-bottom:12px">${T("اختر عدد الوجبات واكتب تفاصيل كل وجبة مع إمكانية إضافة صورة، واختر النظام التدريبي (push / pull / leg) ثم اكتب تفاصيل كل يوم، واضغط حفظ. يتم حفظ النظام داخل ملف العميل ويظهر لكل الحسابات فورًا")}.</div>
       <form id="plansForm">
         <div class="plans-grid">
@@ -2183,6 +2266,113 @@ function rotationHtml() {
       </div>
       <div class="rotation-client-group-list">${unassignedClients.map((client) => rotationClientRowHtml(client, true)).join('')}</div>
     </section>` : '';
+
+  /* مربع اختيار كابتن: عدد عملائه الموزّعين + قائمة أسمائهم */
+  const pickChoices = visibleCaptains
+    .map((captain) => ({
+      id: captain.id,
+      name: captain.name,
+      count: assignedClients.filter((client) => client.captainId === captain.id).length,
+    }));
+  if (S.rotationPick !== 'all' && !pickChoices.some((choice) => choice.id === S.rotationPick)) {
+    S.rotationPick = 'all';
+  }
+  const pickedChoice = pickChoices.find((choice) => choice.id === S.rotationPick) || null;
+  const pickedClients = pickedChoice
+    ? assignedClients.filter((client) => client.captainId === pickedChoice.id)
+    : [];
+  const pickOptions = [
+    `<option value="all" ${S.rotationPick === 'all' ? 'selected' : ''}>${T("— اختر كابتن —")}</option>`,
+    ...pickChoices.map((choice) =>
+      `<option value="${esc(choice.id)}" ${S.rotationPick === choice.id ? 'selected' : ''}>${esc(choice.name)} (${choice.count})</option>`),
+  ].join('');
+  const pickBody = !pickedChoice
+    ? `<div class="rotation-pick-hint">${T("اختر كابتنًا لعرض عدد عملائه الموزّعين وقائمتهم")}</div>`
+    : `
+      <div class="rotation-pick-count">
+        <span class="n">${pickedClients.length}</span>
+        <span class="l">${T("عميل موزّع على")} ${esc(pickedChoice.name)}</span>
+      </div>
+      <div class="rotation-pick-list">
+        ${pickedClients.map((client, index) => {
+          const sub = rotationSubscribedClient(client);
+          return `
+          <div class="rotation-pick-item ${sub ? 'is-subscribed' : ''}">
+            <span class="idx">${index + 1}</span>
+            <span class="nm">${esc(client.name)}
+              ${sub ? `<span class="rotation-private"><span class="dot"></span>${T("اشترك برايفت")} · ${T("عدد الجلسات")}: ${Number(sub.sessions) || 0}</span>` : ''}
+            </span>
+            <span class="dt">${client.distributedAt || client.createdAt ? dateValue(fmtShort(client.distributedAt || client.createdAt)) : T('—')}</span>
+          </div>`;
+        }).join('') ||
+          `<div class="rotation-client-empty">${T("لا يوجد عملاء موزّعون على هذا الكابتن")}</div>`}
+      </div>`;
+  /* ---------------------------------------------------- تحليل الروتيشن */
+  const anFrom = S.analysisFrom || '';
+  const anTo = S.analysisTo || '';
+  if (S.analysisCap !== 'all' && !visibleCaptains.some((captain) => captain.id === S.analysisCap)) {
+    S.analysisCap = 'all';
+  }
+  const anCaptain = visibleCaptains.find((captain) => captain.id === S.analysisCap) || null;
+  const anInRange = assignedClients.filter((client) => {
+    const date = client.distributedAt || client.createdAt || '';
+    if (anCaptain && client.captainId !== anCaptain.id) return false;
+    if (!date) return false;
+    if (anFrom && date < anFrom) return false;
+    if (anTo && date > anTo) return false;
+    return true;
+  });
+  const anSubscribed = anInRange.filter((client) => rotationSubscribedClient(client));
+  const anNotSubscribed = anInRange.length - anSubscribed.length;
+  const anOptions = [
+    `<option value="all" ${S.analysisCap === 'all' ? 'selected' : ''}>${T("كل الكباتن")}</option>`,
+    ...visibleCaptains.map((captain) =>
+      `<option value="${esc(captain.id)}" ${S.analysisCap === captain.id ? 'selected' : ''}>${esc(captain.name)}</option>`),
+  ].join('');
+  const anList = anSubscribed.map((client, index) => {
+    const sub = rotationSubscribedClient(client);
+    const renewed = clientRenewedInPeriod(sub, anFrom, anTo);
+    return `
+      <div class="analysis-row ${renewed ? '' : 'no-renew'}">
+        <span class="idx">${index + 1}</span>
+        <span class="nm">${esc(client.name)}</span>
+        ${sub && sub.code ? `<span class="cd" dir="ltr">${T("ID")}: ${esc(sub.code)}</span>` : ''}
+        <span class="ss">${T("عدد الجلسات")}: <b>${Number(sub.sessions) || 0}</b></span>
+        <span class="rn">${renewed ? T("جدّد خلال الفترة") : T("لم يجدّد خلال الفترة")}</span>
+      </div>`;
+  }).join('');
+  const anBody = !anInRange.length
+    ? `<div class="rotation-pick-hint">${T("لا يوجد عملاء موزّعون في هذه الفترة")}</div>`
+    : `
+      <div class="analysis-stats">
+        <div class="stat"><span class="n">${anInRange.length}</span><span class="l">${T("إجمالي العملاء الموزّعين")}</span></div>
+        <div class="stat ok"><span class="n">${anSubscribed.length}</span><span class="l">${T("اشتركوا برايفت")}</span></div>
+        <div class="stat no"><span class="n">${anNotSubscribed}</span><span class="l">${T("لم يشتركوا")}</span></div>
+      </div>
+      ${anSubscribed.length ? `
+        <div class="analysis-list-title">${T("قائمة المشتركين برايفت")} <span class="badge">${anSubscribed.length}</span></div>
+        <div class="analysis-list">${anList}</div>` : ''}`;
+  const analysisPanel = isManager ? `
+      <section class="card rotation-analysis">
+        <div class="card-title">${T("تحليل الروتيشن")}</div>
+        <div class="note">${T("اختر الكابتن والفترة الزمنية لمعرفة إجمالي العملاء الموزّعين، وكم منهم اشترك برايفت وكم لم يشترك.")}</div>
+        <div class="analysis-controls" id="analysisControls">
+          <div class="field">
+            <label for="anCaptain">${T("الكابتن")}</label>
+            <select id="anCaptain">${anOptions}</select>
+          </div>
+          <div class="field">
+            <label for="anFrom">${T("من تاريخ")}</label>
+            <input id="anFrom" type="date" value="${esc(anFrom)}">
+          </div>
+          <div class="field">
+            <label for="anTo">${T("إلى تاريخ")}</label>
+            <input id="anTo" type="date" value="${esc(anTo)}">
+          </div>
+        </div>
+        <div class="analysis-body">${anBody}</div>
+      </section>` : '';
+
   const settingsPanel = isManager ? `
       <section class="card rotation-panel">
         <div class="card-title">${T("إعدادات روتيشن العملاء الجدد")}</div>
@@ -2196,6 +2386,7 @@ function rotationHtml() {
   return `
     <div class="rotation-view">
       ${settingsPanel}
+      ${analysisPanel}
 
       <section class="card rotation-clients-panel">
         <div class="rotation-clients-heading">
@@ -2205,6 +2396,13 @@ function rotationHtml() {
               ? T('سجلات الروتيشن الموزّعة، مجمّعة في مربع لكل كابتن.')
               : T('تظهر هنا سجلات الروتيشن الموزّعة لك فقط.')}</div>
           </div>
+        </div>
+        <div class="rotation-pick">
+          <div class="rotation-pick-head">
+            <label for="rotationPick">${T("عرض عملاء كابتن")}</label>
+            <select id="rotationPick" class="chip-select">${pickOptions}</select>
+          </div>
+          <div class="rotation-pick-body">${pickBody}</div>
         </div>
         ${isManager && rotationClients().some((client) => !client.phone)
           ? `<div class="note phone-backfill-note">${rotationClients().filter((client) => !client.phone).length} ${T("عميل روتيشن بلا رقم هاتف. يمكن استكمال الأرقام المتاحة من تعديل بياناته")}.</div>` : ''}
@@ -2223,11 +2421,20 @@ function rotationHtml() {
 
 function rotationClientRowHtml(client, isManager) {
   const distributedAt = client.distributedAt || client.createdAt || '';
+  const sub = rotationSubscribedClient(client);
+  const subBadge = sub ? `
+    <span class="rotation-private" title="${T("اشترك في قسم العملاء - برايفت")}">
+      <span class="dot"></span>${T("اشترك برايفت")} · ${T("عدد الجلسات")}: ${Number(sub.sessions) || 0}
+    </span>` : '';
   return `
-    <div class="rotation-client-row">
+    <div class="rotation-client-row ${sub ? 'is-subscribed' : ''}">
       <div class="rotation-client-info">
         <strong>${esc(client.name)}</strong>
-        <span dir="ltr">${esc(client.phone || T('لا يوجد رقم هاتف'))}</span>
+        ${subBadge}
+        <div class="rotation-client-meta">
+          <span dir="ltr">${esc(client.phone || T('لا يوجد رقم هاتف'))}</span>
+          ${client.clientId ? `<span class="rotation-client-id" dir="ltr">${T("ID")}: ${esc(client.clientId)}</span>` : ''}
+        </div>
         <small>${T("تاريخ التوزيع")}: ${distributedAt ? dateValue(fmtShort(distributedAt)) : T('غير محدد')}</small>
       </div>
       ${isManager ? `<div class="rotation-client-actions">
@@ -2631,10 +2838,39 @@ function wireInputs() {
   const rs = document.getElementById('cmpStatus');
   if (rs) rs.addEventListener('change', () => { S.cmpStatus = rs.value; render(); });
 
+  const planCaptainSelect = document.getElementById('planCaptainSelect');
+  if (planCaptainSelect) {
+    planCaptainSelect.addEventListener('change', () => {
+      S.plansCaptainId = planCaptainSelect.value || '';
+      S.plansClientId = '';
+      render();
+    });
+  }
+
   const planClientSelect = document.getElementById('planClientSelect');
   if (planClientSelect) {
     planClientSelect.addEventListener('change', () => {
       S.plansClientId = planClientSelect.value || '';
+      render();
+    });
+  }
+
+  const rotationPick = document.getElementById('rotationPick');
+  if (rotationPick) {
+    rotationPick.addEventListener('change', () => {
+      S.rotationPick = rotationPick.value || 'all';
+      render();
+    });
+  }
+
+  const analysisControls = document.getElementById('analysisControls');
+  if (analysisControls) {
+    analysisControls.addEventListener('change', (event) => {
+      const t = event.target;
+      if (t.id === 'anCaptain') S.analysisCap = t.value || 'all';
+      else if (t.id === 'anFrom') S.analysisFrom = t.value || '';
+      else if (t.id === 'anTo') S.analysisTo = t.value || '';
+      else return;
       render();
     });
   }
@@ -3465,6 +3701,7 @@ function rotationClientFormBody(client) {
     `<option value="${esc(captain.id)}" ${client && client.captainId === captain.id ? 'selected' : ''}>${esc(captain.name)}</option>`).join('');
   return `
     <div class="field"><label>${T("اسم عميل الروتيشن")} *</label><input name="name" value="${esc(client ? client.name : '')}" required></div>
+    <div class="field"><label>${T("ID العميل")}</label><input name="clientId" inputmode="numeric" value="${esc(client ? (client.clientId || '') : '')}" placeholder="${T("مثال: 1116")}"></div>
     <div class="field"><label>${T("رقم الهاتف")}${!client || client.phone ? ' *' : ''}</label><input name="phone" type="tel" inputmode="tel" value="${esc(client ? (client.phone || '') : '')}" ${!client || client.phone ? 'required' : ''}></div>
     <div class="field"><label>${T("الكابتن")}</label>
       <select name="captainId" ${client ? '' : 'required'}>
@@ -3488,6 +3725,7 @@ function openRotationClientModal(client) {
     async (fd) => {
       const data = {
         name: fd.get('name'),
+        clientId: (fd.get('clientId') || '').trim(),
         phone: fd.get('phone') || '',
         captainId: fd.get('captainId') === 'auto' ? '' : (fd.get('captainId') || ''),
         distributedAt: fd.get('distributedAt') || '',

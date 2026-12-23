@@ -523,6 +523,7 @@ function publicClientView(c) {
 function rotationClientView(client) {
   return {
     id: client.id,
+    clientId: client.clientId || '',
     name: client.name || '',
     phone: client.phone || '',
     captainId: client.captainId || '',
@@ -784,6 +785,7 @@ const ops = {
 
     const name = cleanStr(data.name, 120);
     const phone = data.phone === undefined ? (existing ? existing.phone || '' : '') : normalizePhone(data.phone);
+    const clientId = data.clientId === undefined ? (existing ? existing.clientId || '' : '') : cleanStr(data.clientId, 60);
     const captainId = cleanStr(data.captainId, 40);
     const today = new Date().toISOString().slice(0, 10);
     const distributedAt = data.distributedAt === undefined
@@ -802,7 +804,7 @@ const ops = {
       assignedCaptainId = nextRotationCaptainId();
       if (!assignedCaptainId) throw new HttpError(400, 'لا يوجد كابتن نشط للتوزيع التلقائي');
     }
-    const fields = { name, phone, captainId: assignedCaptainId, distributedAt };
+    const fields = { name, phone, clientId, captainId: assignedCaptainId, distributedAt };
     if (existing) {
       Object.assign(existing, fields);
     } else {
@@ -1163,8 +1165,8 @@ const ops = {
 
   /* ------------------------------------------------- nutrition & training */
   'nutritionTraining.save'(acc, data) {
-    if (acc.role !== 'manager' && acc.role !== 'coach') {
-      throw new HttpError(403, 'تعديل النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
+    if (acc.role !== 'coach') {
+      throw new HttpError(403, 'إنشاء النظام الغذائي والتدريبي وتعديله متاح للكباتن فقط — المدير للعرض فقط');
     }
     const targetClientId = cleanStr(data.clientId, 40);
     if (!targetClientId) throw new HttpError(400, 'اختر العميل أولاً');
@@ -1342,8 +1344,8 @@ const ops = {
   },
 
   'nutritionTraining.delete'(acc, data) {
-    if (acc.role !== 'manager' && acc.role !== 'coach') {
-      throw new HttpError(403, 'حذف النظام الغذائي والتدريبي متاح للمدير والكباتن فقط');
+    if (acc.role !== 'coach') {
+      throw new HttpError(403, 'حذف النظام الغذائي والتدريبي متاح للكباتن فقط — المدير للعرض فقط');
     }
     const clientId = cleanStr(data && (data.clientId || data.id), 40);
     if (!clientId) throw new HttpError(400, 'اختر العميل أولاً');
@@ -1360,8 +1362,8 @@ const ops = {
   },
 
   'nutritionTraining.deletePhoto'(acc, data) {
-    if (acc.role !== 'manager' && acc.role !== 'coach') {
-      throw new HttpError(403, 'حذف صور النظام متاح للمدير والكباتن فقط');
+    if (acc.role !== 'coach') {
+      throw new HttpError(403, 'حذف صور النظام متاح للكباتن فقط — المدير للعرض فقط');
     }
     const clientId = cleanStr(data && (data.clientId || data.id), 40);
     if (!clientId) throw new HttpError(400, 'اختر العميل أولاً');
