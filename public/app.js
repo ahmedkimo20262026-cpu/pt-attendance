@@ -2336,7 +2336,7 @@ function rotationHtml() {
       <div class="analysis-row ${renewed ? '' : 'no-renew'}">
         <span class="idx">${index + 1}</span>
         <span class="nm">${esc(client.name)}</span>
-        ${sub && sub.code ? `<span class="cd" dir="ltr">${T("ID")}: ${esc(sub.code)}</span>` : ''}
+        ${client.clientId ? `<span class="cd" dir="ltr">${T("ID")}: ${esc(client.clientId)}</span>` : ''}
         <span class="ss">${T("عدد الجلسات")}: <b>${Number(sub.sessions) || 0}</b></span>
         <span class="rn">${renewed ? T("جدّد خلال الفترة") : T("لم يجدّد خلال الفترة")}</span>
       </div>`;
