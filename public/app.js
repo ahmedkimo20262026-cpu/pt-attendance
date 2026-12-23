@@ -482,7 +482,7 @@ function renderPublicClient() {
     <div class="login-wrap">
       <div class="login-card" style="max-width:760px;text-align:start">
         <div style="text-align:center">
-          <div class="brand-mark"><img src="/crossfit-oxygen.jpeg" alt="CrossFit Oxygen"></div>
+          <div class="brand-mark"><img src="/brand-160.jpg" alt="CrossFit Oxygen" width="160" height="160"></div>
           <h1>${esc(c.name)}</h1>
           <div class="sub">${esc(c.captainName || '—')} · ${T("كود")} ${esc(c.code || '—')}</div>
         </div>
@@ -534,7 +534,7 @@ function renderLogin() {
   root.innerHTML = `
     <div class="login-wrap">
       <div class="login-card">
-        <div class="brand-mark"><img src="/crossfit-oxygen.jpeg" alt="CrossFit Oxygen"></div>
+        <div class="brand-mark"><img src="/brand-160.jpg" alt="CrossFit Oxygen" width="160" height="160"></div>
         <h1>CROSSFIT OXYGEN C2</h1>
         <div class="sub">${T("سجّل الدخول للمتابعة بين الكباتن والريسيبشن")}</div>
 
