@@ -422,16 +422,35 @@ async function syncFromServer(knownVersion) {
 }
 
 async function loadUsers() {
-  const r = await fetch('/api/users');
-  if (!r.ok) throw new Error(T('تعذر تحميل حسابات الدخول'));
-  const users = await r.json();
-  if (!Array.isArray(users)) throw new Error(T('استجابة حسابات الدخول غير صالحة'));
-  S.users = users;
+  try {
+    const r = await fetch('/api/users');
+    if (!r.ok) throw new Error(T('تعذر تحميل حسابات الدخول'));
+    const users = await r.json();
+    if (!Array.isArray(users)) throw new Error(T('استجابة حسابات الدخول غير صالحة'));
+    S.users = users;
+    try { localStorage.setItem('pt_users_cache', JSON.stringify(users)); } catch (e) {}
+  } catch (e) {
+    try {
+      const cached = JSON.parse(localStorage.getItem('pt_users_cache') || 'null');
+      if (Array.isArray(cached) && cached.length) { S.users = cached; return; }
+    } catch (e2) {}
+    throw e;
+  }
 }
 
 async function loadPublicClients() {
-  const r = await fetch('/api/public/clients');
-  if (r.ok) S.publicClients = await r.json();
+  try {
+    const r = await fetch('/api/public/clients');
+    if (r.ok) {
+      S.publicClients = await r.json();
+      try { localStorage.setItem('pt_pubclients_cache', JSON.stringify(S.publicClients)); } catch (e) {}
+    }
+  } catch (e) {
+    try {
+      const cached = JSON.parse(localStorage.getItem('pt_pubclients_cache') || 'null');
+      if (Array.isArray(cached)) S.publicClients = cached;
+    } catch (e2) {}
+  }
 }
 
 async function download(url, filename) {
