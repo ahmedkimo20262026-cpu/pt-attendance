@@ -242,6 +242,11 @@ function isNetworkError(e) {
 }
 
 async function fetchWithTimeout(url, opts, ms) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const err = new Error('offline');
+    err.name = 'OfflineError';
+    throw err;
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms || 6000);
   try {
@@ -4156,21 +4161,20 @@ async function boot() {
       flushOfflineQueue();
       return;
     } catch (e) {
-      const msg = String((e && e.message) || e || '');
       const offline = isNetworkError(e);
+      const cached = loadStateCache();
+      if ((offline || !(e && e.status === 401)) && cached && cached.state) {
+        S.state = cached.state;
+        S.me = cached.me || cached.state.me || S.me;
+        S.lastSync = cached.savedAt ? new Date(cached.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+        S.offline = true;
+        openPendingClient();
+        render();
+        if (offline) toast(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة'), 'err');
+        window.addEventListener('online', () => { flushOfflineQueue().then(() => { if (navigator.onLine) refresh(true); }); }, { once: false });
+        return;
+      }
       if (offline) {
-        const cached = loadStateCache();
-        if (cached && cached.state) {
-          S.state = cached.state;
-          S.me = cached.me || cached.state.me || S.me;
-          S.lastSync = cached.savedAt ? new Date(cached.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
-          S.offline = true;
-          openPendingClient();
-          render();
-          toast(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة'), 'err');
-          window.addEventListener('online', () => { flushOfflineQueue().then(() => { if (navigator.onLine) refresh(true); }); }, { once: false });
-          return;
-        }
         root.innerHTML = `
           <div class="login-wrap">
             <div class="login-card" style="text-align:center">
@@ -4188,18 +4192,26 @@ async function boot() {
         window.addEventListener('online', () => location.reload(), { once: true });
         return;
       }
-      // خطأ جلسة حقيقي (401) — امسح التوكن
+      // خطأ جلسة حقيقي (401) فقط نمسح التوكن
       if (e && e.status === 401) {
         S.token = '';
         localStorage.removeItem('pt_token');
-  localStorage.removeItem('pt-token');
-      } else {
-        // خطأ سيرفر آخر — لا تمسح التوكن، اعرض رسالة
-        S.token = '';
-        localStorage.removeItem('pt_token');
-  localStorage.removeItem('pt-token');
+        localStorage.removeItem('pt-token');
       }
     }
+  }
+
+  // مفيش توكن لكن فيه كاش — افتح أوفلاين بدل شاشة الدخول
+  const cachedNoToken = loadStateCache();
+  if (cachedNoToken && cachedNoToken.state) {
+    S.state = cachedNoToken.state;
+    S.me = cachedNoToken.me || cachedNoToken.state.me;
+    S.lastSync = cachedNoToken.savedAt ? new Date(cachedNoToken.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+    S.offline = !navigator.onLine;
+    openPendingClient();
+    render();
+    if (!navigator.onLine) toast(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة'), 'err');
+    return;
   }
   renderLogin();
 }
