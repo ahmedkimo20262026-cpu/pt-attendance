@@ -779,6 +779,7 @@ function render() {
           ${esc(title)}
           <small>${esc(S.me.name)} · ${roleLabel(S.me.role)} · <span class="sync-dot" id="syncDot"></span> <span id="syncTxt">${S.lastSync}</span></small>
         </div>
+        <button class="tb-btn tb-share only-mobile" data-act="share">${T("مشاركة")}</button>
         <button class="tb-btn" data-act="refresh">${T("تحديث")}</button>
       </header>
       <nav class="bottom-nav">${nav}</nav>
@@ -3396,6 +3397,8 @@ root.addEventListener('click', async (e) => {
 
     if (act === 'lang') { setPtLang(t.dataset.lang); return; }
 
+    if (act === 'share') { await shareCurrent(); return; }
+
     if (act === 'side') { S.side = t.dataset.side; render(); return; }
 
     if (act === 'status') { S.statusFilter = t.dataset.k; render(); return; }
@@ -3901,6 +3904,51 @@ async function boot() {
   renderLogin();
 }
 
+/* ============================================================ مشاركة من الموبايل */
+async function shareCurrent() {
+  const url = location.href;
+  const payload = {
+    title: document.title,
+    text: T('نظام متابعة الحضور والروتيشن — CrossFit Oxygen C2'),
+    url: url,
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(payload);
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; /* المستخدم ألغى */
+    }
+  }
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    }
+  } catch (e) { /* نجرب الطريقة القديمة */ }
+  if (!copied) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (e) { copied = false; }
+  }
+  if (!copied) {
+    /* آخر بديل: نعرض الرابط لينسخه يدويًا */
+    try { window.prompt(T('انسخ الرابط'), url); } catch (e) { /* ignore */ }
+    return;
+  }
+  toast(T('تم نسخ الرابط'), 'ok');
+}
+
 /* ============================================================ تحديث تلقائي
    لو نزّل السيرفر نسخة أحدث من الواجهة نعرض شريط "يتوفر تحديث جديد" */
 function currentAppVersion() {
@@ -3954,4 +4002,9 @@ function typingInField() {
 }
 
 boot();
+
+/* تسجيل Service Worker: فتح فورًا من الكاش + العمل بدون إنترنت */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => { /* غير مدعوم */ });
+}
 

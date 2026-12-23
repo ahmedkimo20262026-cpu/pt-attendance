@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
+const zlib = require('zlib');
 
 const ROOT = __dirname;
 const PUB = path.join(ROOT, 'public');
@@ -28,7 +29,7 @@ function renderIndexHtml(buf) {
   return String(buf)
     .replace('{{VERSION}}', ASSET_VERSION)
     .replace(
-      /(href|src)="([^"]+\.(?:css|js|jpeg|jpg|png|svg|ico))"/g,
+      /(href|src)="([^"]+\.(?:css|js|jpeg|jpg|png|svg|ico|webmanifest))"/g,
       (match, attr, file) => (file.indexOf('?') >= 0 ? match : attr + '="' + file + '?v=' + ASSET_VERSION + '"')
     );
 }
@@ -1507,13 +1508,55 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
   '.woff2': 'font/woff2',
 };
 
-function serveStatic(req, res, urlPath) {
+/* أنواع تُضغط مع gzip — يقلّل حجم التحميل إلى الثلث تقريبًا (سرعة فتح أعلى) */
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest', '.txt']);
+
+function sendStatic(req, res, buf, ext, cacheControl, mtime) {
+  const etag = '"' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '"';
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': cacheControl,
+    'ETag': etag,
+  };
+  if (mtime) headers['Last-Modified'] = new Date(mtime).toUTCString();
+
+  /* لو النسخة عند العميل نفسها → 304 بلا محتوى (أسرع بكتير) */
+  const inm = String(req.headers['if-none-match'] || '');
+  const tags = [etag, etag + '-gzip'];
+  if (inm && inm.split(',').some((t) => tags.indexOf(t.trim()) >= 0)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+
+  const accepts = String(req.headers['accept-encoding'] || '');
+  if (COMPRESSIBLE.has(ext) && buf.length > 1024 && /gzip/i.test(accepts)) {
+    zlib.gzip(buf, { level: 6 }, (err, gz) => {
+      if (err || !gz) { res.writeHead(200, headers); res.end(buf); return; }
+      headers['Content-Encoding'] = 'gzip';
+      headers['ETag'] = etag + '-gzip';
+      headers['Vary'] = 'Accept-Encoding';
+      headers['Content-Length'] = gz.length;
+      res.writeHead(200, headers);
+      res.end(gz);
+    });
+    return;
+  }
+  res.writeHead(200, headers);
+  res.end(buf);
+}
+
+function serveStatic(req, res, urlPath, search) {
   let rel = decodeURIComponent(urlPath);
   if (rel === '/' || rel === '') rel = '/index.html';
   const full = path.normalize(path.join(PUB, rel));
@@ -1521,34 +1564,31 @@ function serveStatic(req, res, urlPath) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
   const isIndex = rel === '/index.html';
-  fs.readFile(full, (err, buf) => {
-    if (err) {
-      // SPA fallback
-      fs.readFile(path.join(PUB, 'index.html'), (e2, b2) => {
-        if (e2) { res.writeHead(404); res.end('Not found'); return; }
-        res.writeHead(200, {
-          'Content-Type': MIME['.html'],
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
+  /* الملفات المحدّثة بالبصمة (?v=hash) لا تتغيّر أبدًا → كاش دائم للأسرع */
+  const versioned = /(?:^|\?)v=/.test(String(search || ''));
+  const ext = path.extname(full).toLowerCase() || '.html';
+  const cache = isIndex
+    ? 'no-store, no-cache, must-revalidate'
+    : (versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
+
+  fs.stat(full, (se, st) => {
+    const mtime = se ? 0 : st.mtimeMs;
+    fs.readFile(full, (err, buf) => {
+      if (err) {
+        // SPA fallback
+        fs.readFile(path.join(PUB, 'index.html'), (e2, b2) => {
+          if (e2) { res.writeHead(404); res.end('Not found'); return; }
+          sendStatic(req, res, Buffer.from(renderIndexHtml(b2)), '.html', 'no-store, no-cache, must-revalidate', 0);
         });
-        res.end(renderIndexHtml(b2));
-      });
-      return;
-    }
-    const ext = path.extname(full).toLowerCase();
-    if (isIndex) {
-      /* الصفحة الرئيسية تُقدَّم دائمًا بلا كاش حتى يفتح أي جهاز أحدث نسخة */
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
-      });
-      res.end(renderIndexHtml(buf));
-      return;
-    }
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+        return;
+      }
+      if (isIndex) {
+        /* الصفحة الرئيسية تُقدَّم دائمًا بلا كاش حتى يفتح أي جهاز أحدث نسخة */
+        sendStatic(req, res, Buffer.from(renderIndexHtml(buf)), '.html', cache, 0);
+        return;
+      }
+      sendStatic(req, res, buf, ext, cache, mtime);
     });
-    res.end(buf);
   });
 }
 
@@ -1904,7 +1944,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405); res.end(); return;
     }
-    serveStatic(req, res, url.pathname);
+    serveStatic(req, res, url.pathname, url.search);
   } catch (e) {
     if (e && e.status) sendJson(res, e.status, { error: e.message });
     else {
