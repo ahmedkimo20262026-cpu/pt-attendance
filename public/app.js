@@ -4123,6 +4123,8 @@ boot();
 
 /* تسجيل Service Worker: فتح فورًا من الكاش + العمل بدون إنترنت */
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => { /* غير مدعوم */ });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* غير مدعوم */ });
+  });
 }
 
