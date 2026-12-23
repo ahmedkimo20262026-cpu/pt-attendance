@@ -3913,6 +3913,26 @@ async function boot() {
       connectSSE();
       return;
     } catch (e) {
+      const msg = String((e && e.message) || e || '');
+      const offline = !navigator.onLine || (e && e.name === 'TypeError') || /failed to fetch|networkerror|load failed/i.test(msg);
+      if (offline) {
+        root.innerHTML = `
+          <div class="login-wrap">
+            <div class="login-card" style="text-align:center">
+              <div class="brand-mark"><img src="/brand-160.jpg" alt="CrossFit Oxygen" width="160" height="160"></div>
+              <div class="empty" style="margin-top:14px">
+                <div class="big">📡</div>
+                <div style="font-weight:700; margin-bottom:6px">${esc(T('لا يوجد اتصال بالإنترنت'))}</div>
+                <div class="muted small">${esc(T('التطبيق يحتاج اتصالاً لعرض البيانات وتسجيل الحضور.'))}</div>
+              </div>
+              <button type="button" class="btn" style="margin-top:14px; width:100%" id="retryBootBtn">${T('إعادة المحاولة')}</button>
+            </div>
+          </div>`;
+        const rb = document.getElementById('retryBootBtn');
+        if (rb) rb.addEventListener('click', () => { location.reload(); });
+        window.addEventListener('online', () => location.reload(), { once: true });
+        return;
+      }
       S.token = '';
       localStorage.removeItem('pt_token');
     }
