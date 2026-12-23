@@ -839,10 +839,13 @@ async function doLogout(silent) {
   disconnectSSE();
   localStorage.removeItem('pt_token');
   localStorage.removeItem('pt-token');
+  localStorage.removeItem(OFFLINE_STATE_KEY);
+  try { localStorage.removeItem('pt_pubclients_cache'); } catch (e) {}
+  if (!silent) writeOfflineQueue([]);
   try {
     await loadUsers();
   } catch (e) {
-    toast(T(e.message || 'تعذر تحديث حسابات الدخول'), 'err');
+    if (!isNetworkError(e)) toast(T(e.message || 'تعذر تحديث حسابات الدخول'), 'err');
   }
   render();
 }
@@ -4201,17 +4204,19 @@ async function boot() {
     }
   }
 
-  // مفيش توكن لكن فيه كاش — افتح أوفلاين بدل شاشة الدخول
-  const cachedNoToken = loadStateCache();
-  if (cachedNoToken && cachedNoToken.state) {
-    S.state = cachedNoToken.state;
-    S.me = cachedNoToken.me || cachedNoToken.state.me;
-    S.lastSync = cachedNoToken.savedAt ? new Date(cachedNoToken.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
-    S.offline = !navigator.onLine;
-    openPendingClient();
-    render();
-    if (!navigator.onLine) toast(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة'), 'err');
-    return;
+  // مفيش توكن لكن فيه كاش — افتح أوفلاين بدل شاشة الدخول (فقط عند عدم وجود نت)
+  if (!navigator.onLine) {
+    const cachedNoToken = loadStateCache();
+    if (cachedNoToken && cachedNoToken.state) {
+      S.state = cachedNoToken.state;
+      S.me = cachedNoToken.me || cachedNoToken.state.me;
+      S.lastSync = cachedNoToken.savedAt ? new Date(cachedNoToken.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+      S.offline = true;
+      openPendingClient();
+      render();
+      toast(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة'), 'err');
+      return;
+    }
   }
   renderLogin();
 }
