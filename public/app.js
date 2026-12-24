@@ -4144,14 +4144,12 @@ function openAccountModal(a) {
 
 /* --------------------------------------------------------------- boot */
 async function boot() {
-  try {
-    await loadUsers();
-  } catch (e) { /* server not ready */ }
-  try {
-    await loadPublicClients();
-  } catch (e) { /* public client list unavailable */ }
+  // ابدأ طلبات بيانات الدخول بالتوازي بدل انتظارها واحدًا بعد الآخر
+  const usersReady = loadUsers().catch(() => { /* server not ready */ });
+  const publicReady = loadPublicClients();
 
   if (S.pendingClientId) {
+    await Promise.all([usersReady, publicReady]);
     try {
       const r = await fetch('/api/public/client?id=' + encodeURIComponent(S.pendingClientId));
       if (!r.ok) throw new Error(T('العميل غير موجود'));
@@ -4168,8 +4166,12 @@ async function boot() {
   }
 
   if (S.token) {
+    // حمّل الحالة بالتوازي مع users/public بدل 3 رحلات شبكة متتالية
+    let stateError = null;
+    const stateReady = loadState().catch((e) => { stateError = e; });
+    await Promise.all([usersReady, publicReady, stateReady]);
     try {
-      await loadState();
+      if (stateError) throw stateError;
       openPendingClient();
       render();
       connectSSE();
@@ -4215,6 +4217,8 @@ async function boot() {
       }
     }
   }
+
+  await Promise.all([usersReady, publicReady]);
 
   // مفيش توكن لكن فيه كاش — افتح أوفلاين بدل شاشة الدخول (فقط عند عدم وجود نت)
   if (!navigator.onLine) {

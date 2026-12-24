@@ -49,7 +49,8 @@ async function precacheCore() {
 
   await Promise.all(Array.from(urls).map(async (u) => {
     try {
-      const r = await fetch(u, { cache: 'reload' });
+      // بدون cache:'reload' حتى يستفيد التثبيت من ملفات سبق تحميلها بدون تنزيلها مرتين
+      const r = await fetch(u);
       if (r && r.ok) await c.put(u, r.clone());
     } catch (e) { /* ignore */ }
   }));
@@ -95,7 +96,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 3500);
+        // مهلة أقصر: لو الشبكة بطيئة نعرض النسخة المحفوظة أسرع بدل انتظار 3.5 ثانية
+        const timer = setTimeout(() => ctrl.abort(), 1500);
         const res = await fetch(req, { signal: ctrl.signal });
         clearTimeout(timer);
         if (res && res.ok) {

@@ -51,6 +51,10 @@ const PORT = Number(process.env.PORT || 3000);
 let db = null;
 let saveTimer = null;
 
+/* Cache for the loaded DB to avoid re-reading the file on every request */
+let dbCache = null;
+const CACHE_TTL = 60 * 1000; // 1 minute cache
+
 /* تخزين خارجي اختياري (Upstash Redis REST) — للاستضافة المجانية ذات القرص المؤقت.
  * يُفعَّل تلقائيًا لو وُجد UPSTASH_REDIS_REST_URL و UPSTASH_REDIS_REST_TOKEN. */
 const REMOTE_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
@@ -98,6 +102,7 @@ async function loadDbAsync() {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.clients)) {
           console.log('[db] تم تحميل البيانات من التخزين الخارجي');
+          dbCache = { data: parsed, savedAt: Date.now() };
           return parsed;
         }
         throw new Error('بيانات التخزين الخارجي غير صالحة');
@@ -146,11 +151,19 @@ function emptyDb() {
 }
 
 function loadDb() {
+  // Return cached DB if still valid
+  if (dbCache && Date.now() - (dbCache.savedAt || 0) < CACHE_TTL) {
+    return dbCache.data;
+  }
+
   try {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf8');
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.clients)) return parsed;
+      if (parsed && Array.isArray(parsed.clients)) {
+        dbCache = { data: parsed, savedAt: Date.now() };
+        return parsed;
+      }
       console.warn('[db] db.json غير صالح، يتم استخدام النسخة الأولية');
     }
   } catch (e) {
@@ -160,13 +173,16 @@ function loadDb() {
     if (fs.existsSync(SEED_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
       console.log('[db] تم تحميل البيانات الأولية من الشيت');
+      dbCache = { data: parsed, savedAt: Date.now() };
       return parsed;
     }
   } catch (e) {
     console.error('[db] تعذر قراءة seed.json:', e.message);
   }
   console.log('[db] تم إنشاء قاعدة بيانات فارغة');
-  return emptyDb();
+  const fresh = emptyDb();
+  dbCache = { data: fresh, savedAt: Date.now() };
+  return fresh;
 }
 
 function initializeRotationClients() {
@@ -295,6 +311,10 @@ function saveDb() {
       const tmp = DB_FILE + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
       fs.renameSync(tmp, DB_FILE);
+      // Update cache after save
+      if (dbCache && dbCache.data === db) {
+        dbCache = { data: db, savedAt: Date.now() };
+      }
       backupDb();
       remoteSave();
       broadcastVersion();
@@ -598,10 +618,14 @@ function stateFor(acc) {
     receptionists: db.receptionists.map((r) => ({ id: r.id, name: r.name, active: r.active !== false })),
     clients: visibleClients(acc).map((c) => clientView(c, acc)),
   };
-  if (acc.role === 'manager' || acc.role === 'coach') {
+  // Optimize: only compute rotation/discounts/nutrition for relevant roles
+  const isManagerOrCoach = acc.role === 'manager' || acc.role === 'coach';
+  
+  if (isManagerOrCoach) {
     state.nutritionTraining = nutritionTrainingView(db.nutritionTraining);
   }
-  if (acc.role === 'manager' || acc.role === 'coach') {
+  
+  if (isManagerOrCoach) {
     state.rotation = db.captains
       .map((captain, index) => ({
         id: captain.id,
@@ -622,13 +646,15 @@ function stateFor(acc) {
       .filter((captain) => acc.role === 'manager' || captain.id === acc.refId);
     state.rotationClients = visibleRotationClients(acc).map(rotationClientView);
   }
-  if (acc.role === 'manager' || acc.role === 'coach') {
+  
+  if (isManagerOrCoach) {
     const allDiscounts = Array.isArray(db.discounts) ? db.discounts : [];
     state.discounts = (acc.role === 'manager'
       ? allDiscounts
       : allDiscounts.filter((d) => d && d.captainId === acc.refId)
     ).map(discountView);
   }
+  
   if (acc.role === 'manager') {
     state.accounts = db.accounts.map((a) => ({
       id: a.id, name: a.name, role: a.role, pin: a.pin, refId: a.refId || '', active: a.active !== false,
@@ -1476,11 +1502,32 @@ function HttpError(status, message) {
 HttpError.prototype = Object.create(Error.prototype);
 
 function sendJson(res, status, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(status, {
+  const body = Buffer.from(JSON.stringify(obj), 'utf8');
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-  });
+  };
+  const req = res.req;
+  const accepts = req ? String(req.headers['accept-encoding'] || '') : '';
+  // ضغط الردود الكبيرة (مثل /api/state) يقلّل حجم النقل عبر الشبكة بشكل كبير
+  if (body.length > 1024 && /gzip/i.test(accepts)) {
+    zlib.gzip(body, { level: 6 }, (err, gz) => {
+      if (err || !gz) {
+        headers['Content-Length'] = body.length;
+        res.writeHead(status, headers);
+        res.end(body);
+        return;
+      }
+      headers['Content-Encoding'] = 'gzip';
+      headers['Vary'] = 'Accept-Encoding';
+      headers['Content-Length'] = gz.length;
+      res.writeHead(status, headers);
+      res.end(gz);
+    });
+    return;
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(status, headers);
   res.end(body);
 }
 
@@ -1528,8 +1575,15 @@ const MIME = {
 /* أنواع تُضغط مع gzip — يقلّل حجم التحميل إلى الثلث تقريبًا (سرعة فتح أعلى) */
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest', '.txt']);
 
-function sendStatic(req, res, buf, ext, cacheControl, mtime) {
-  const etag = '"' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '"';
+/* كاش الملفات الثابتة في الذاكرة: يمنع إعادة قراءة الملف وحساب البصمة والضغط في كل طلب */
+const staticCache = new Map(); // fullPath -> { mtime, size, buf, etag, gz }
+
+function sendStatic(req, res, buf, ext, cacheControl, mtime, entry) {
+  if (!entry || entry.buf !== buf) entry = { buf, etag: null, gz: null };
+  if (!entry.etag) {
+    entry.etag = '"' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '"';
+  }
+  const etag = entry.etag;
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': cacheControl,
@@ -1548,14 +1602,20 @@ function sendStatic(req, res, buf, ext, cacheControl, mtime) {
 
   const accepts = String(req.headers['accept-encoding'] || '');
   if (COMPRESSIBLE.has(ext) && buf.length > 1024 && /gzip/i.test(accepts)) {
-    zlib.gzip(buf, { level: 6 }, (err, gz) => {
-      if (err || !gz) { res.writeHead(200, headers); res.end(buf); return; }
+    headers['Vary'] = 'Accept-Encoding';
+    const finish = (gz) => {
+      if (!gz) { res.writeHead(200, headers); res.end(buf); return; }
       headers['Content-Encoding'] = 'gzip';
       headers['ETag'] = etag + '-gzip';
-      headers['Vary'] = 'Accept-Encoding';
       headers['Content-Length'] = gz.length;
       res.writeHead(200, headers);
       res.end(gz);
+    };
+    if (entry.gz) { finish(entry.gz); return; }
+    zlib.gzip(buf, { level: 6 }, (err, gz) => {
+      if (err || !gz) { finish(null); return; }
+      entry.gz = gz;
+      finish(gz);
     });
     return;
   }
@@ -1579,25 +1639,46 @@ function serveStatic(req, res, urlPath, search) {
     ? 'no-store, no-cache, must-revalidate'
     : (versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
 
-  fs.stat(full, (se, st) => {
-    const mtime = se ? 0 : st.mtimeMs;
-    fs.readFile(full, (err, buf) => {
-      if (err) {
-        // SPA fallback
-        fs.readFile(path.join(PUB, 'index.html'), (e2, b2) => {
-          if (e2) { res.writeHead(404); res.end('Not found'); return; }
-          sendStatic(req, res, Buffer.from(renderIndexHtml(b2)), '.html', 'no-store, no-cache, must-revalidate', 0);
-        });
-        return;
-      }
-      if (isIndex) {
-        /* الصفحة الرئيسية تُقدَّم دائمًا بلا كاش حتى يفتح أي جهاز أحدث نسخة */
-        sendStatic(req, res, Buffer.from(renderIndexHtml(buf)), '.html', cache, 0);
-        return;
-      }
-      sendStatic(req, res, buf, ext, cache, mtime);
+  /* index.html لا يُخزَّن (بصمته تتغيّر مع كل نشر) — الباقي من الكاش بالبصمة الزمنية */
+  if (!isIndex) {
+    const hit = staticCache.get(full);
+    if (hit) {
+      fs.stat(full, (se, st) => {
+        if (!se && hit.mtime === st.mtimeMs && hit.size === st.size) {
+          sendStatic(req, res, hit.buf, ext, cache, hit.mtime, hit);
+          return;
+        }
+        readAndSend();
+      });
+      return;
+    }
+  }
+
+  function readAndSend() {
+    fs.stat(full, (se, st) => {
+      const mtime = se ? 0 : st.mtimeMs;
+      const size = se ? -1 : st.size;
+      fs.readFile(full, (err, buf) => {
+        if (err) {
+          // SPA fallback
+          fs.readFile(path.join(PUB, 'index.html'), (e2, b2) => {
+            if (e2) { res.writeHead(404); res.end('Not found'); return; }
+            sendStatic(req, res, Buffer.from(renderIndexHtml(b2)), '.html', 'no-store, no-cache, must-revalidate', 0);
+          });
+          return;
+        }
+        if (isIndex) {
+          /* الصفحة الرئيسية تُقدَّم دائمًا بلا كاش حتى يفتح أي جهاز أحدث نسخة */
+          sendStatic(req, res, Buffer.from(renderIndexHtml(buf)), '.html', cache, 0);
+          return;
+        }
+        const entry = { mtime, size, buf, etag: null, gz: null };
+        staticCache.set(full, entry);
+        sendStatic(req, res, buf, ext, cache, mtime, entry);
+      });
     });
-  });
+  }
+  readAndSend();
 }
 
 /* ------------------------------------------------------------------- export */
