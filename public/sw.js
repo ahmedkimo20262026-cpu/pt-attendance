@@ -8,7 +8,7 @@
    - الملفات ذات البصمة (?v=...) ثابتة غير قابلة للتغيير → كاش أولًا.
    ========================================================================== */
 
-const CACHE = 'pt-static-v2';
+const CACHE = 'pt-static-v3';
 
 function offlinePage() {
   return new Response(
@@ -37,7 +37,9 @@ async function precacheCore() {
     }
   } catch (e) { /* ignore */ }
 
-  const urls = new Set(['/manifest.webmanifest', '/brand-160.jpg', '/favicon.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png']);
+  // لا نُخزّن الأيقونات الكبيرة (icon-512 ~219KB وicon-192 ~37KB) لأنها مش لازمة للعمل أوفلاين
+  // وكانت بتستهلك بيانات وبطارية الموبايل عند كل تثبيت/تحديث
+  const urls = new Set(['/manifest.webmanifest', '/brand-160.jpg', '/favicon.png', '/apple-touch-icon.png']);
   const re = /(?:href|src)="([^"]+)"/g;
   let m;
   while ((m = re.exec(html)) !== null) {
@@ -54,6 +56,17 @@ async function precacheCore() {
       if (r && r.ok) await c.put(u, r.clone());
     } catch (e) { /* ignore */ }
   }));
+
+  // احذف نسخ الملفات القديمة (?v=...) اللي لم تعد مستخدمة عشان الكاش ما يتضخمش على الموبايل
+  try {
+    const keep = new Set(Array.from(urls));
+    const keys = await c.keys();
+    await Promise.all(keys.map((req) => {
+      const u = new URL(req.url);
+      if (u.searchParams.has('v') && !keep.has(u.pathname + u.search)) return c.delete(req);
+      return null;
+    }));
+  } catch (e) { /* ignore */ }
 }
 
 self.addEventListener('install', (event) => {

@@ -954,6 +954,30 @@ input.chip-select[type="date"] {
   .login-card { padding: 24px 18px; }
 }
 
+/* ---------------------------------------------------------- mobile performance
+   تقليل العمليات الثقيلة على معالج/كرت الشاشة في الموبايل:
+   - backdrop-filter (blur) على شريط ثابت كان بيعيد الرسم مع كل تمرير
+   - background-attachment: fixed كان بيسبب اهتزاز في التمرير
+   - ظلال كبيرة على كل صف/كارت كانت بتثقّل الرسم */
+@media (max-width: 899px) {
+  body { background-attachment: scroll; }
+  .bottom-nav {
+    background: #080d18;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .modal-back {
+    background: rgba(3, 7, 15, 0.88);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .row, .card, .stat, .pill, .cmp-card {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  }
+  .row.open:hover { transform: none; }
+  .att-btn.on-coach { box-shadow: none; }
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: var(--bg-2); }

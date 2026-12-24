@@ -226,10 +226,17 @@ function applyOpLocally(op, data) {
   } catch (e) { /* ignore */ }
 }
 
-function saveStateCache() {
+let stateCacheTimer = null;
+function flushStateCache() {
+  if (stateCacheTimer) { clearTimeout(stateCacheTimer); stateCacheTimer = null; }
   try {
     if (S.state) localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify({ state: S.state, me: S.me, savedAt: Date.now() }));
   } catch (e) { /* quota/ignore */ }
+}
+function saveStateCache() {
+  // تأجيل الكتابة على localStorage حتى لا تعطّل الواجهة على الموبايل
+  if (stateCacheTimer) clearTimeout(stateCacheTimer);
+  stateCacheTimer = setTimeout(flushStateCache, 150);
 }
 function loadStateCache() {
   try {
@@ -419,6 +426,7 @@ function disconnectSSE() {
 
 async function syncFromServer(knownVersion) {
   if (!S.token || !S.state) return;
+  if (document.hidden) return; // لا نحدّث في الخلفية (بطارية وبيانات الموبايل)
   if (document.querySelector('.modal-back')) return;
   try {
     const headers = { Authorization: 'Bearer ' + S.token };
@@ -4386,6 +4394,7 @@ function showUpdateBar() {
 }
 
 async function checkForUpdate() {
+  if (document.hidden) return;
   if (document.getElementById('updateBar')) return;
   try {
     const r = await fetch('/index.html', { cache: 'no-store' });
@@ -4407,6 +4416,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.token) refresh(true);
   if (!document.hidden) checkForUpdate();
 });
+window.addEventListener('pagehide', flushStateCache);
 
 /* don't yank focus out of a field the user is typing in */
 function typingInField() {
