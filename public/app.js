@@ -104,6 +104,10 @@ const S = {
   calMonth: ymOf(todayStr()),
   mtab: 'captains',
   activityRole: 'all',
+  logRole: 'all',
+  logUser: 'all',
+  logType: 'all',
+  logLimit: 50,
   floorReports: [],
   floorLoading: false,
   floorError: '',
@@ -2432,8 +2436,11 @@ function plansHtml() {
 }
 
 function activityHtml() {
+  const isStaff = (account) => account.role === 'coach' || account.role === 'reception';
+
+  /* ملخص آخر نشاط لكل حساب */
   const accounts = (S.state.accounts || [])
-    .filter((account) => account.role === 'coach' || account.role === 'reception')
+    .filter(isStaff)
     .filter((account) => S.activityRole === 'all' || account.role === S.activityRole)
     .sort((a, b) => (b.lastActivityAt || '').localeCompare(a.lastActivityAt || ''));
   const rows = accounts.map((account) => `
@@ -2442,7 +2449,61 @@ function activityHtml() {
       <div><small>${T("آخر نشاط")}</small><strong>${esc(tLabel(account.lastActivityLabel || 'لم يسجل نشاطًا بعد'))}</strong><span>${localDateTime(account.lastActivityAt)}</span></div>
       <div><small>${T("آخر تسجيل")}</small><strong>${esc(tLabel(account.lastRegistrationLabel || 'لا يوجد تسجيل بعد'))}</strong><span>${localDateTime(account.lastRegistrationAt)}</span></div>
     </div>`).join('');
+
+  /* السجل الكامل لكل عملية (دخول/خروج/إضافة/تعديل/حذف) */
+  const members = (S.state.accounts || []).filter(isStaff)
+    .filter((account) => S.logRole === 'all' || account.role === S.logRole);
+  const logUser = members.some((account) => account.id === S.logUser) ? S.logUser : 'all';
+  const typeOptions = [
+    ['all', 'الكل'],
+    ['login', 'تسجيل الدخول'],
+    ['logout', 'تسجيل الخروج'],
+    ['attendance', 'الحضور'],
+    ['client', 'العملاء'],
+    ['floorReport', 'تقرير الفلور'],
+    ['nutritionTraining', 'النظام الغذائي والتدريبي'],
+    ['account', 'تغيير الرقم السري'],
+  ];
+  const logs = (Array.isArray(S.state.activityLog) ? S.state.activityLog : [])
+    .filter((entry) => S.logRole === 'all' || entry.role === S.logRole)
+    .filter((entry) => logUser === 'all' || entry.accountId === logUser)
+    .filter((entry) => S.logType === 'all' || String(entry.op || '').split('.')[0] === S.logType);
+  const shown = logs.slice(0, S.logLimit);
+  const logRows = shown.map((entry) => {
+    const meta = [entry.detail || '', entry.count ? entry.count + ' ' + T('عميل') : '']
+      .filter(Boolean).map(esc).join(' · ');
+    return `
+    <div class="log-row">
+      <div class="log-time">${localDateTime(entry.at)}</div>
+      <div class="log-user">${esc(entry.name)}<span class="badge ${entry.role === 'coach' ? 'blue' : 'green'}">${roleLabel(entry.role)}</span></div>
+      <div class="log-act"><strong>${esc(tLabel(entry.label))}</strong>${meta ? `<span>${meta}</span>` : ''}</div>
+    </div>`;
+  }).join('');
+  const moreBtn = logs.length > shown.length
+    ? `<button class="btn outline" type="button" id="activityLogMore">${T("عرض المزيد")} (${logs.length - shown.length})</button>`
+    : '';
+
   return `
+    <div class="card">
+      <div class="card-title">${T("سجل النشاط الكامل")}</div>
+      <div class="note">${T("كل عمليات الدخول والتعديل والحذف للكباتن وموظفي الريسيبشن")}.</div>
+      <div class="toolbar">
+        <select id="activityLogRole" class="chip-select">
+          <option value="all" ${S.logRole === 'all' ? 'selected' : ''}>${T("الكل")}</option>
+          <option value="coach" ${S.logRole === 'coach' ? 'selected' : ''}>${T("الكباتن")}</option>
+          <option value="reception" ${S.logRole === 'reception' ? 'selected' : ''}>${T("الريسيبشن")}</option>
+        </select>
+        <select id="activityLogUser" class="chip-select">
+          <option value="all" ${logUser === 'all' ? 'selected' : ''}>${T("كل المستخدمين")}</option>
+          ${members.map((account) => `<option value="${esc(account.id)}" ${logUser === account.id ? 'selected' : ''}>${esc(account.name)}</option>`).join('')}
+        </select>
+        <select id="activityLogType" class="chip-select">
+          ${typeOptions.map(([value, label]) => `<option value="${value}" ${S.logType === value ? 'selected' : ''}>${T(label)}</option>`).join('')}
+        </select>
+      </div>
+      ${logRows || T('<div class="empty">لا يوجد نشاط مطابق</div>')}
+      ${moreBtn ? `<div class="row-actions" style="justify-content:center;margin-top:10px">${moreBtn}</div>` : ''}
+    </div>
     <div class="card">
       <div class="row-actions" style="align-items:center;margin-bottom:12px">
         <div style="flex:1"><div class="card-title" style="margin:0">${T("آخر نشاط وتسجيل")}</div><div class="muted small">${T("للكباتن وموظفي الريسيبشن")}</div></div>
@@ -3506,6 +3567,30 @@ function wireInputs() {
   const activityRole = document.getElementById('activityRoleFilter');
   if (activityRole) activityRole.addEventListener('change', () => {
     S.activityRole = activityRole.value;
+    render();
+  });
+  const activityLogRole = document.getElementById('activityLogRole');
+  if (activityLogRole) activityLogRole.addEventListener('change', () => {
+    S.logRole = activityLogRole.value;
+    S.logUser = 'all';
+    S.logLimit = 50;
+    render();
+  });
+  const activityLogUser = document.getElementById('activityLogUser');
+  if (activityLogUser) activityLogUser.addEventListener('change', () => {
+    S.logUser = activityLogUser.value;
+    S.logLimit = 50;
+    render();
+  });
+  const activityLogType = document.getElementById('activityLogType');
+  if (activityLogType) activityLogType.addEventListener('change', () => {
+    S.logType = activityLogType.value;
+    S.logLimit = 50;
+    render();
+  });
+  const activityLogMore = document.getElementById('activityLogMore');
+  if (activityLogMore) activityLogMore.addEventListener('click', () => {
+    S.logLimit += 50;
     render();
   });
 

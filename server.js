@@ -144,6 +144,7 @@ function emptyDb() {
     rotationClients: [],
     floorReports: [],
     deletionLog: [],
+    activityLog: [],
     discounts: [],
     nutritionTraining: { nutrition: '', training: '', updatedAt: '', updatedBy: '' },
     updatedAt: new Date().toISOString(),
@@ -194,6 +195,12 @@ function initializeRotationClients() {
 function initializeDeletionLog() {
   if (Array.isArray(db.deletionLog)) return;
   db.deletionLog = [];
+  saveDb();
+}
+
+function initializeActivityLog() {
+  if (Array.isArray(db.activityLog)) return;
+  db.activityLog = [];
   saveDb();
 }
 
@@ -662,6 +669,7 @@ function stateFor(acc) {
       lastRegistrationAt: a.lastRegistrationAt || '', lastRegistrationLabel: a.lastRegistrationLabel || '',
     }));
     state.deletionLog = (db.deletionLog || []).slice(0, 200); // آخر 200 عملية حذف
+    state.activityLog = (db.activityLog || []).slice(0, 300); // آخر 300 عملية نشاط
   }
   return state;
 }
@@ -1748,6 +1756,30 @@ function filterDates(arr, from, to) {
   return arr.filter((d) => (!from || d >= from) && (!to || d <= to));
 }
 
+/* تفاصيل اختيارية تُخزن مع كل عملية في سجل النشاط */
+function activityExtra(op, data, result) {
+  const parts = [];
+  let count = 0;
+  try {
+    if (op === 'attendance.set') {
+      if (data.date) parts.push(data.date);
+      const c = db.clients.find((item) => item.id === data.clientId);
+      if (c && c.name) parts.push(c.name);
+    } else if (op === 'attendance.bulk') {
+      if (data.date) parts.push(data.date);
+      count = Array.isArray(data.clientIds) ? data.clientIds.length : 0;
+    } else if (op === 'client.save') {
+      const id = data.id || (result && result.id) || '';
+      const c = db.clients.find((item) => item.id === id);
+      const name = (c && c.name) || data.name || '';
+      if (name) parts.push(name);
+    } else if (op === 'floorReport.save') {
+      if (data.date) parts.push(data.date);
+    }
+  } catch (e) { /* التفاصيل اختيارية، لا نفشل بسببها */ }
+  return { detail: parts.join(' · '), count };
+}
+
 function recordAccountActivity(acc, op, data, result) {
   if (!acc || !['coach', 'reception'].includes(acc.role)) return;
   const account = db.accounts.find((item) => item.id === acc.id);
@@ -1783,6 +1815,21 @@ function recordAccountActivity(acc, op, data, result) {
     account.lastRegistrationAt = now;
     account.lastRegistrationLabel = 'تقرير فحص المعدات والنظافة · ' + data.date;
   }
+  // سجل كامل مرتّب زمنيًا لكل عملية (دخول/خروج/إضافة/تعديل/حذف)
+  const extra = activityExtra(op, data, result);
+  if (!Array.isArray(db.activityLog)) db.activityLog = [];
+  db.activityLog.unshift({
+    id: uid('act'),
+    at: now,
+    accountId: account.id,
+    name: account.name,
+    role: account.role,
+    op,
+    label: labels[op],
+    detail: extra.detail,
+    count: extra.count,
+  });
+  if (db.activityLog.length > 500) db.activityLog.length = 500; // نحتفظ بآخر 500 عملية
   saveDb();
 }
 
@@ -2060,6 +2107,7 @@ db = await loadDbAsync();
 if (!Array.isArray(db.floorReports)) db.floorReports = [];
 initializeRotationClients();
 initializeDeletionLog();
+initializeActivityLog();
 initializeNutritionTraining();
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
