@@ -4,11 +4,11 @@
    الهدف: فتح التطبيق فورًا (من الكاش) + العمل بدون إنترنت للصفحة.
    قواعد مهمة:
    - /api/* لا تُخزَّن أبدًا (البيانات دائمًا من السيرفر).
-   - index.html يُجلب من الشبكة أولًا حتى يفتح أي جهاز أحدث نسخة.
+   - التنقل بين الصفحات: الكاش أولًا (فتح فوري) ثم تحديث بالخلفية.
    - الملفات ذات البصمة (?v=...) ثابتة غير قابلة للتغيير → كاش أولًا.
    ========================================================================== */
 
-const CACHE = 'pt-static-v3';
+const CACHE = 'pt-static-v4';
 
 function offlinePage() {
   return new Response(
@@ -22,6 +22,13 @@ function offlinePage() {
     '<button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></body></html>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
   );
+}
+
+/* جلب بمهلة: يمنع تعلّق الصفحة لو السيرفر بطيء أو نايم */
+function fetchWithTimeout(req, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 6000);
+  return fetch(req, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
 async function precacheCore() {
@@ -104,13 +111,35 @@ self.addEventListener('fetch', (event) => {
   /* طلبات no-store (مثل فحص التحديث) يجب أن تصل الشبكة بلا تدخل من الكاش */
   if (req.cache === 'no-store') return;
 
-  /* التنقل بين الصفحات: الشبكة أولًا + بديل من الكاش عند انقطاع الإنترنت */
+  /* التنقل بين الصفحات: الكاش أولًا (فتح فوري) + تحديث بالخلفية.
+     الشبكة-أولًا كانت تجعل كل فتحة ينتظر الخادم (وهو بطيء/بي眠) قبل أي عرض. */
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
+      const cached = await caches.match(req, { ignoreSearch: true }) || await caches.match('/') || await caches.match('/index.html');
+
+      /* تحديث بالخلفية: يجلب أحدث نسخة ويخزنها دون تأخير العرض الحالي */
+      const revalidate = (async () => {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 8000);
+          const res = await fetch(req, { signal: ctrl.signal, cache: 'no-cache' });
+          clearTimeout(timer);
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => { c.put('/', copy.clone()).catch(() => null); c.put(req, copy).catch(() => null); }).catch(() => null);
+          }
+        } catch (e) { /* تحديث اختياري فقط */ }
+      })();
+
+      if (cached) {
+        event.waitUntil(revalidate);
+        return cached;
+      }
+
+      /* أول فتحة (لا كاش بعد): اجلب من الشبكة مع مهلة حتى لا تعلّق الصفحة */
       try {
         const ctrl = new AbortController();
-        // مهلة أقصر: لو الشبكة بطيئة نعرض النسخة المحفوظة أسرع بدل انتظار 3.5 ثانية
-        const timer = setTimeout(() => ctrl.abort(), 1500);
+        const timer = setTimeout(() => ctrl.abort(), 6000);
         const res = await fetch(req, { signal: ctrl.signal });
         clearTimeout(timer);
         if (res && res.ok) {
@@ -119,20 +148,19 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       } catch (e) {
-        const cached = await caches.match(req, { ignoreSearch: true }) || await caches.match('/') || await caches.match('/index.html');
-        return cached || offlinePage();
+        return offlinePage();
       }
     })());
     return;
   }
 
-  /* ملفات محدّثة بالبصمة (?v=hash) — ثابتة للأبد: كاش أولًا ثم الشبكة */
+  /* ملفات محدّثة بالبصمة (?v=hash) — ثابتة للأبد: كاش أولًا ثم الشبكة (بمهلة حتى لا تعلّق) */
   if (url.search && url.search.indexOf('?v=') === 0) {
     event.respondWith((async () => {
       const hit = await caches.match(req);
       if (hit) return hit;
       try {
-        const res = await fetch(req);
+        const res = await fetchWithTimeout(req, 6000);
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => null);
@@ -151,7 +179,7 @@ self.addEventListener('fetch', (event) => {
   /* باقي الملفات: من الكاش فورًا + تحديث خلفي */
   event.respondWith((async () => {
     const hit = await caches.match(req);
-    const network = fetch(req).then((res) => {
+    const network = fetchWithTimeout(req, 6000).then((res) => {
       if (res && res.status === 200 && res.type === 'basic') {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => null);

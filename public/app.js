@@ -4174,6 +4174,19 @@ async function boot() {
   }
 
   if (S.token) {
+    // اعرض أسرع ما يمكن من الكاش المحلي ثم حدّث بالبيانات الحديثة في الخلفية.
+    // هذا يمنع انتظار /api/state (وخادم بيبرد/بي眠) قبل رؤية التطبيق.
+    const cachedEarly = loadStateCache();
+    if (cachedEarly && cachedEarly.state) {
+      S.state = cachedEarly.state;
+      S.me = cachedEarly.me || cachedEarly.state.me;
+      S.lastSync = cachedEarly.savedAt ? new Date(cachedEarly.savedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+      S.offline = false;
+      openPendingClient();
+      render();
+      connectSSE();
+    }
+
     // حمّل الحالة بالتوازي مع users/public بدل 3 رحلات شبكة متتالية
     let stateError = null;
     const stateReady = loadState().catch((e) => { stateError = e; });
@@ -4226,7 +4239,13 @@ async function boot() {
     }
   }
 
-  await Promise.all([usersReady, publicReady]);
+  // مفيش توكن — اعرض شاشة الدخول فورًا من الكاش ثم حدّث الحسابات في الخلفية
+  try {
+    const cu = JSON.parse(localStorage.getItem('pt_users_cache') || 'null');
+    if (Array.isArray(cu) && cu.length) S.users = cu;
+    const cp = JSON.parse(localStorage.getItem('pt_pubclients_cache') || 'null');
+    if (Array.isArray(cp) && cp.length) S.publicClients = cp;
+  } catch (e) { /* ignore */ }
 
   // مفيش توكن لكن فيه كاش — افتح أوفلاين بدل شاشة الدخول (فقط عند عدم وجود نت)
   if (!navigator.onLine) {
@@ -4242,7 +4261,16 @@ async function boot() {
       return;
     }
   }
-  renderLogin();
+
+  renderLogin(); // فوري بدون انتظار الشبكة
+
+  // حدّث القائمة عند وصول بيانات الشبكة (بدون مقاطعة المستخدم لو بيكتب)
+  Promise.all([usersReady, publicReady]).then(() => {
+    if (S.state) return;
+    const ae = document.activeElement;
+    const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA');
+    if (!typing && !document.querySelector('.modal-back')) renderLogin();
+  }).catch(() => { /* ignore */ });
 }
 
 /* ============================================================ تغيير اللغة
