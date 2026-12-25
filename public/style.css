@@ -207,6 +207,16 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 .sync-dot.slow { background: #fcd34d; }
 .sync-dot.offline { background: #f87171; }
 
+/* جرس تنبيهات الجلسات */
+.topbar .tb-bell { position: relative; padding: 7px 11px; line-height: 1; }
+.bell-badge {
+  position: absolute; top: -7px; inset-inline-end: -7px;
+  min-width: 18px; height: 18px; padding: 0 4px;
+  background: #ef4444; color: #fff; border-radius: 9px;
+  font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center;
+  border: 2px solid #0b1220; box-sizing: content-box;
+}
+
 .offline-bar {
   display: flex;
   align-items: center;
@@ -747,6 +757,28 @@ table.cmp td.name { font-weight: 700; }
 .log-user { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-weight: 700; font-size: 13px; }
 .log-act strong { display: block; font-size: 13px; }
 .log-act span { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.log-bad { color: #f87171; }
+
+/* تنبيهات انتهاء الجلسات */
+.info-body { max-height: 60vh; overflow-y: auto; margin-top: 4px; }
+.alert-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 12px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card-2);
+  cursor: pointer; text-align: start;
+}
+.alert-row:active { background: var(--card); }
+.alert-main { min-width: 0; }
+.alert-name { font-weight: 700; font-size: 13.5px; }
+.alert-sub { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+.alert-end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+.alert-chip {
+  font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+}
+.alert-chip.danger { background: rgba(239, 68, 68, .16); color: #f87171; border: 1px solid rgba(239, 68, 68, .4); }
+.alert-chip.warn { background: rgba(251, 146, 60, .16); color: #fb923c; border: 1px solid rgba(251, 146, 60, .4); }
+.alert-chip.soon { background: rgba(250, 204, 21, .14); color: #facc15; border: 1px solid rgba(250, 204, 21, .35); }
+.alert-date { color: var(--muted); font-size: 11px; white-space: nowrap; }
 
 /* ---------------------------------------------------------- misc */
 .empty { text-align: center; color: var(--muted); padding: 34px 16px; font-size: 14px; }

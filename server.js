@@ -145,6 +145,7 @@ function emptyDb() {
     floorReports: [],
     deletionLog: [],
     activityLog: [],
+    loginLog: [],
     discounts: [],
     nutritionTraining: { nutrition: '', training: '', updatedAt: '', updatedBy: '' },
     updatedAt: new Date().toISOString(),
@@ -201,6 +202,26 @@ function initializeDeletionLog() {
 function initializeActivityLog() {
   if (Array.isArray(db.activityLog)) return;
   db.activityLog = [];
+  saveDb();
+}
+
+function initializeLoginLog() {
+  if (Array.isArray(db.loginLog)) return;
+  db.loginLog = [];
+  saveDb();
+}
+
+/* تسجيل محاولة دخول فاشلة (اسم خاطئ أو رقم سري خاطئ) لمراقبتها من لوحة المدير */
+function recordLoginFail(name, ip, reason) {
+  if (!Array.isArray(db.loginLog)) db.loginLog = [];
+  db.loginLog.unshift({
+    id: uid('lf'),
+    at: new Date().toISOString(),
+    name: cleanStr(name, 80),
+    ip: cleanStr(ip, 60),
+    reason, // 'unknown' = الاسم غير موجود · 'wrongPin' = رقم سري خاطئ
+  });
+  if (db.loginLog.length > 300) db.loginLog.length = 300;
   saveDb();
 }
 
@@ -369,9 +390,93 @@ function pruneBackups() {
   }
 }
 
+/* ------------------------------------------------- نسخ احتياطي خارجي
+   يرفع لقطة كاملة للبيانات إلى webhook خارجي (مثل Discord) كل عدة ساعات،
+   فتصبح لديك نسخة خارج عن الاستضافة وقاعدة البيانات.
+   يُفعَّل بضبط البيئة: BACKUP_WEBHOOK_URL (ومعه BACKUP_PUSH_HOURS اختياريًا). */
+const BACKUP_PUSH_HOURS = Math.max(1, Number(process.env.BACKUP_PUSH_HOURS) || 6);
+let lastPushedVersion = 0;
+
+async function pushRemoteBackup(force) {
+  const url = process.env.BACKUP_WEBHOOK_URL;
+  if (!url) return;
+  if (!force && (db.version || 0) === lastPushedVersion) return; // لا رفع إذا لم تتغير البيانات
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const payload = JSON.stringify(db);
+    const mode = process.env.BACKUP_WEBHOOK_MODE === 'raw' ? 'raw' : 'discord';
+    let res;
+    if (mode === 'raw') {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ stamp, clients: (db.clients || []).length, db: JSON.parse(payload) }),
+      });
+    } else {
+      const form = new FormData();
+      form.append('content', `نسخة احتياطية · ${stamp} · ${(db.clients || []).length} عميل`);
+      form.append('files[0]', new Blob([payload], { type: 'application/json' }), `pt-backup-${stamp}.json`);
+      res = await fetch(url, { method: 'POST', body: form });
+    }
+    if (res.ok) {
+      lastPushedVersion = db.version || 0;
+      console.log('[backup] تم رفع نسخة احتياطية خارجية:', res.status);
+    } else {
+      console.error('[backup] فشل الرفع الخارجي:', res.status);
+    }
+  } catch (e) {
+    console.error('[backup] فشل الرفع الخارجي:', e.message);
+  }
+}
+
+function scheduleRemoteBackup() {
+  if (!process.env.BACKUP_WEBHOOK_URL) return;
+  console.log(`[backup] النسخ الاحتياطي الخارجي مفعّل كل ${BACKUP_PUSH_HOURS} ساعة`);
+  setTimeout(() => pushRemoteBackup(true), 45 * 1000); // أول رفع بعد إقلاع قصير
+  setInterval(() => pushRemoteBackup(false), BACKUP_PUSH_HOURS * 3600 * 1000);
+}
+
 /* ------------------------------------------------------------------- helpers */
 function uid(prefix) {
   return prefix + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+}
+
+/* تشفير الأرقام السرية: لا نخزنها كنص صريح بعد الآن.
+   الصيغة: scrypt$<salt>$<hash> — تُتحقق بمقارنة موقّعة زمنيًا */
+function hashPin(pin) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(pin), salt, 32).toString('hex');
+  return 'scrypt$' + salt + '$' + hash;
+}
+
+function verifyPin(pin, stored) {
+  try {
+    if (!stored) return false;
+    const raw = String(stored);
+    if (!raw.startsWith('scrypt$')) return raw === String(pin); // نسخة قديمة غير مشفّرة
+    const parts = raw.split('$');
+    if (parts.length !== 3) return false;
+    const computed = crypto.scryptSync(String(pin), parts[1], 32);
+    const expected = Buffer.from(parts[2], 'hex');
+    return computed.length === expected.length && crypto.timingSafeEqual(computed, expected);
+  } catch (e) {
+    return false;
+  }
+}
+
+/* ترحيل الأرقام السرية القديمة (نص صريح) إلى صيغة مشفّرة عند الإقلاع */
+function migratePins() {
+  let changed = false;
+  for (const a of db.accounts || []) {
+    if (a.pin && !String(a.pin).startsWith('scrypt$')) {
+      a.pin = hashPin(a.pin);
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveDb();
+    console.log('[auth] تم تشفير الأرقام السرية المخزنة');
+  }
 }
 
 function isIsoDate(s) {
@@ -664,12 +769,13 @@ function stateFor(acc) {
   
   if (acc.role === 'manager') {
     state.accounts = db.accounts.map((a) => ({
-      id: a.id, name: a.name, role: a.role, pin: a.pin, refId: a.refId || '', active: a.active !== false,
+      id: a.id, name: a.name, role: a.role, refId: a.refId || '', active: a.active !== false,
       lastActivityAt: a.lastActivityAt || '', lastActivityLabel: a.lastActivityLabel || '',
       lastRegistrationAt: a.lastRegistrationAt || '', lastRegistrationLabel: a.lastRegistrationLabel || '',
     }));
     state.deletionLog = (db.deletionLog || []).slice(0, 200); // آخر 200 عملية حذف
     state.activityLog = (db.activityLog || []).slice(0, 300); // آخر 300 عملية نشاط
+    state.loginLog = (db.loginLog || []).slice(0, 100); // آخر 100 محاولة دخول فاشلة
   }
   return state;
 }
@@ -1147,11 +1253,11 @@ const ops = {
       if (!a) throw new HttpError(404, 'الحساب غير موجود');
       a.name = name; a.role = role;
       a.refId = cleanStr(data.refId, 40);
-      if (pin) a.pin = pin;
+      if (pin) a.pin = hashPin(pin);
       a.active = data.active === undefined ? a.active !== false : !!data.active;
     } else {
       if (!pin) throw new HttpError(400, 'الرقم السري مطلوب للحساب الجديد');
-      db.accounts.push({ id: uid('u'), name, role, pin, refId: cleanStr(data.refId, 40), active: true });
+      db.accounts.push({ id: uid('u'), name, role, pin: hashPin(pin), refId: cleanStr(data.refId, 40), active: true });
     }
     saveDb();
     return { ok: true };
@@ -1173,9 +1279,9 @@ const ops = {
   'account.changePin'(acc, data) {
     const oldPin = cleanStr(data.oldPin, 12);
     const newPin = cleanStr(data.newPin, 12);
-    if (acc.pin !== oldPin) throw new HttpError(400, 'الرقم السري الحالي غير صحيح');
+    if (!verifyPin(oldPin, acc.pin)) throw new HttpError(400, 'الرقم السري الحالي غير صحيح');
     if (!/^\d{4,10}$/.test(newPin)) throw new HttpError(400, 'الرقم السري الجديد أرقام فقط (4-10 خانات)');
-    acc.pin = newPin;
+    acc.pin = hashPin(newPin);
     saveDb();
     return { ok: true };
   },
@@ -2021,13 +2127,14 @@ async function handleApi(req, res, url) {
       }
     }
     const acc = db.accounts.find((a) => a.name === name && a.active !== false);
-    if (!acc || acc.pin !== pin) {
+    if (!acc || !verifyPin(pin, acc.pin)) {
       for (const k of keys) {
         const cur = loginFails.get(k) || { count: 0, until: 0 };
         cur.count++;
         if (cur.count >= (k[0] === 'i' ? 20 : 5)) { cur.count = 0; cur.until = Date.now() + 5 * 60 * 1000; }
         loginFails.set(k, cur);
       }
+      recordLoginFail(name, ip, acc ? 'wrongPin' : 'unknown');
       return sendJson(res, 401, { error: 'اسم المستخدم أو الرقم السري غير صحيح' });
     }
     loginFails.delete('n:' + name);
@@ -2108,6 +2215,9 @@ if (!Array.isArray(db.floorReports)) db.floorReports = [];
 initializeRotationClients();
 initializeDeletionLog();
 initializeActivityLog();
+initializeLoginLog();
+migratePins();
+scheduleRemoteBackup();
 initializeNutritionTraining();
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');

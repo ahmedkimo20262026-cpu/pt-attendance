@@ -8,7 +8,7 @@
    - الملفات ذات البصمة (?v=...) ثابتة غير قابلة للتغيير → كاش أولًا.
    ========================================================================== */
 
-const CACHE = 'pt-static-v5';
+const CACHE = 'pt-static-v6';
 
 function offlinePage() {
   return new Response(

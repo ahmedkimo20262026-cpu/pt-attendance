@@ -942,6 +942,27 @@ function dueOf(c) { return Math.max(0, (Number(c.total) || 0) - (Number(c.paid) 
 function isExpired(c) { return !!c.subEnd && c.subEnd < todayStr(); }
 function hasMarked(c, date) { return datesOf(c).includes(date); }
 
+/* تنبيهات انتهاء الجلسات: العملاء المنتهية والتي تنتهي خلال 7 أيام */
+function expiryAlerts() {
+  const today = todayStr();
+  const out = [];
+  for (const c of clients()) {
+    if (c.active === false || !c.subEnd) continue;
+    const days = Math.round((parseISO(c.subEnd) - parseISO(today)) / 86400000);
+    if (days <= 7) out.push({ c, days });
+  }
+  out.sort((a, b) => a.days - b.days);
+  return out;
+}
+
+/* شريحة الحالة: بدون أرقام حتى لا نحتاج صيغ الجمع */
+function expiryChip(days) {
+  if (days < 0) return { cls: 'danger', label: T('منتهي') };
+  if (days === 0) return { cls: 'warn', label: T('ينتهي اليوم') };
+  if (days === 1) return { cls: 'warn', label: T('ينتهي غدًا') };
+  return { cls: 'soon', label: T('ينتهي هذا الأسبوع') };
+}
+
 function filteredClients() {
   const q = S.q.trim().toLowerCase();
   return clients().filter((c) => {
@@ -1011,6 +1032,7 @@ function render() {
     : (VIEWS[S.view] ? VIEWS[S.view].label : '');
 
   const pendingN = readOfflineQueue().length;
+  const alertN = expiryAlerts().length;
   const offlineBanner = (S.offline || pendingN)
     ? `<div class="offline-bar" id="offlineBar"><span>${S.offline ? '📡 ' + esc(T('وضع أوفلاين — يتم عرض آخر بيانات محفوظة')) : '⏳ ' + esc(T('تعديلات بانتظار الرفع'))}</span>${pendingN ? `<span class="offline-count">${pendingN}</span>` : ''}</div>`
     : `<div class="offline-bar" id="offlineBar" style="display:none"></div>`;
@@ -1022,6 +1044,7 @@ function render() {
           ${esc(title)}
           <small>${esc(S.me.name)} · ${roleLabel(S.me.role)} · <span class="sync-dot ${S.offline ? 'slow' : ''}" id="syncDot"></span> <span id="syncTxt">${S.lastSync}</span><span id="syncPending">${pendingN ? ' ⏳' + pendingN : (S.offline ? ' 📡' : '')}</span></small>
         </div>
+        <button class="tb-btn tb-bell" data-act="alerts" title="${T("تنبيهات الجلسات")}">🔔${alertN ? `<span class="bell-badge">${alertN > 99 ? '99+' : alertN}</span>` : ''}</button>
         <button class="tb-btn tb-share only-mobile" data-act="share">${T("مشاركة")}</button>
         <button class="tb-btn" data-act="refresh">${T("تحديث")}</button>
       </header>
@@ -2483,6 +2506,18 @@ function activityHtml() {
     ? `<button class="btn outline" type="button" id="activityLogMore">${T("عرض المزيد")} (${logs.length - shown.length})</button>`
     : '';
 
+  /* محاولات الدخول الفاشلة */
+  const fails = (Array.isArray(S.state.loginLog) ? S.state.loginLog : []).slice(0, 50);
+  const failRows = fails.map((f) => `
+    <div class="log-row">
+      <div class="log-time">${localDateTime(f.at)}</div>
+      <div class="log-user">${esc(f.name || '—')}</div>
+      <div class="log-act">
+        <strong class="log-bad">${f.reason === 'wrongPin' ? T("رقم سري خاطئ") : T("اسم غير موجود")}</strong>
+        <span>${T("عنوان الجهاز")}: ${esc(f.ip || '—')}</span>
+      </div>
+    </div>`).join('');
+
   return `
     <div class="card">
       <div class="card-title">${T("سجل النشاط الكامل")}</div>
@@ -2514,6 +2549,11 @@ function activityHtml() {
         </select>
       </div>
       ${rows || T('<div class="empty">لا توجد حسابات كباتن أو ريسيبشن</div>')}
+    </div>
+    <div class="card">
+      <div class="card-title">${T("محاولات دخول فاشلة")}</div>
+      <div class="note">${T("محاولات دخول بخطأ في الاسم أو الرقم السري — لمراقبة أي محاولة اختراق")}.</div>
+      ${failRows || T('<div class="empty">لا توجد محاولات دخول فاشلة</div>')}
     </div>`;
 }
 
@@ -2830,7 +2870,7 @@ function accountsMgrHtml() {
     <div class="manage-row">
       <div class="mr-main">
         <div class="mr-name">${esc(a.name)} ${a.active === false ? T('<span class="badge gray">موقوف</span>') : ''}</div>
-        <div class="mr-sub">${roleTag(a.role)} · ${T("الرقم السري")}: <b>${esc(a.pin)}</b></div>
+        <div class="mr-sub">${roleTag(a.role)} · ${T("الرقم السري")}: <b>••••</b></div>
       </div>
       <button class="btn xs outline" data-act="edit-account" data-id="${a.id}">${T("تعديل")}</button>
       <button class="btn xs danger" data-act="del-account" data-id="${a.id}">${T("حذف")}</button>
@@ -3676,6 +3716,52 @@ function openModal(title, bodyHtml, onSubmit) {
   if (first) setTimeout(() => first.focus(), 60);
 }
 
+/* نافذة معلومات بدون نموذج (للعرض فقط) */
+function openInfoModal(title, bodyHtml) {
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal">
+      <h3>${title}</h3>
+      <div class="info-body">${bodyHtml}</div>
+      <div class="m-actions">
+        <button class="btn ghost" type="button" data-x="close">${T("إغلاق")}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(back);
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+  back.querySelector('[data-x="close"]').addEventListener('click', () => back.remove());
+  return back;
+}
+
+/* نافذة تنبيهات انتهاء الجلسات */
+function openAlertsModal() {
+  const items = expiryAlerts();
+  const body = items.length ? items.map(({ c, days }) => {
+    const chip = expiryChip(days);
+    return `
+    <div class="alert-row" data-open-alert="${esc(c.id)}">
+      <div class="alert-main">
+        <div class="alert-name">${esc(c.name)}</div>
+        <div class="alert-sub">${c.phone ? esc(c.phone) + ' · ' : ''}${esc(captainName(c.captainId))}</div>
+      </div>
+      <div class="alert-end">
+        <span class="alert-chip ${chip.cls}">${chip.label}</span>
+        <span class="alert-date">${dateValue(fmtShort(c.subEnd))}</span>
+      </div>
+    </div>`;
+  }).join('') : `<div class="empty">${T("لا توجد جلسات منتهية أو قريبة من الانتهاء")}</div>`;
+
+  const back = openInfoModal(`${T("تنبيهات الجلسات")} · ${items.length}`, body);
+  back.querySelectorAll('[data-open-alert]').forEach((el) => {
+    el.addEventListener('click', () => {
+      back.remove();
+      S.calMonth = ymOf(S.date);
+      go('client', { id: el.dataset.openAlert });
+    });
+  });
+}
+
 function clientFormBody(c, forCoach) {
   const capOpts = captains().map((x) =>
     `<option value="${x.id}" ${c && c.captainId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
@@ -3740,6 +3826,8 @@ root.addEventListener('click', async (e) => {
     if (act === 'lang') { setPtLang(t.dataset.lang); return; }
 
     if (act === 'share') { await shareCurrent(); return; }
+
+    if (act === 'alerts') { openAlertsModal(); return; }
 
     if (act === 'prepare-offline') {
       const btn = t;
