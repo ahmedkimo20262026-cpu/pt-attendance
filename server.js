@@ -1032,6 +1032,9 @@ const ops = {
     db.payments.unshift(payment);
     // Update client's paid amount
     client.paid = toMoney(Number(client.paid) + amount);
+    // Mirror into the client record so the detail view can render the history
+    if (!Array.isArray(client.payments)) client.payments = [];
+    client.payments.unshift(payment);
     saveDb();
     return { payment, clientPaid: client.paid };
   },
@@ -1045,6 +1048,23 @@ const ops = {
       clientPayments = payments.filter((p) => p.clientId === clientId);
     }
     return { payments: clientPayments };
+  },
+
+  'client.transfer'(acc, data) {
+    requireManager(acc);
+    const clientId = cleanStr(data.clientId, 40);
+    const newCaptainId = cleanStr(data.newCaptainId, 40);
+    if (!clientId) throw new HttpError(400, 'اختر العميل أولاً');
+    if (!newCaptainId) throw new HttpError(400, 'اختر الكابتن الجديد');
+    const client = findClient(clientId);
+    const captain = db.captains.find((x) => x.id === newCaptainId);
+    if (!captain) throw new HttpError(404, 'الكابتن غير موجود');
+    if (client.captainId === newCaptainId) throw new HttpError(400, 'العميل مُسند لهذا الكابتن بالفعل');
+    const oldCaptainId = client.captainId;
+    client.captainId = newCaptainId;
+    client.distributedAt = new Date().toISOString().slice(0, 10);
+    saveDb();
+    return { id: client.id, oldCaptainId, newCaptainId };
   },
 
   'rotationClient.save'(acc, data) {

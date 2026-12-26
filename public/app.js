@@ -1191,6 +1191,12 @@ function homeHtml() {
     </div>`;
 }
 
+function rowHtml(c) {
+  const marked = hasMarked(c, S.date);
+  const side = mySide();
+  const att = attendedOf(c);
+  const total = c.sessions || 0;
+  const pct = total ? Math.min(100, Math.round((att / total) * 100)) : 0;
   const barClass = total && att > total ? 'over' : total && att / total > 0.85 ? 'warn' : '';
   const expired = isExpired(c);
   const due = dueOf(c);
@@ -1214,6 +1220,7 @@ function homeHtml() {
               data-act="toggle" data-id="${c.id}"
               aria-label="${marked ? T('إلغاء الحضور') : T('تسجيل حضور')}">${marked ? '✓' : ''}</button>
   </div>`;
+}
 
 /* --------------------------------------------------------------- clients */
 function clientsHtml() {
@@ -1379,11 +1386,25 @@ function clientHtml() {
         <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line)">
           <strong>${T("إجمالي المدفوعات")}: ${money(c.payments.reduce((sum, p) => sum + Number(p.amount), 0))}</strong>
         </div>` : ''}
-      ` : ''}
       ${c.active !== false ? `
         <div style="margin-top:10px">
           <button class="btn xs success" data-act="add-payment" data-id="${c.id}">${T("إضافة دفعة جديدة")}</button>
         </div>` : ''}
+    </div>` : ''}
+
+    ${S.me.role === 'manager' && c.active !== false ? `
+    <div class="card" style="margin-top:8px">
+      <div class="card-title">${T("نقل العميل لكابتن آخر")}</div>
+      <div class="note">${T("اختر الكابتن الجديد الذي سيُسند إليه هذا العميل")}</div>
+      <div class="row-actions">
+        <select class="chip-select grow" id="transferCaptain">
+          ${captains().filter((cap) => cap.id !== c.captainId)
+            .map((cap) => `<option value="${cap.id}">${esc(cap.name)}</option>`).join('')}
+        </select>
+        <button class="btn sm" data-act="transfer-client" data-id="${c.id}">${T("نقل")}</button>
+      </div>
+      <div class="muted small" style="margin-top:6px">${T("الكابتن الحالي")}: ${esc(captainName(c.captainId))}</div>
+    </div>` : ''}
 
     <div class="card">
       <div class="card-title">${T("الحضور")}
@@ -2901,6 +2922,67 @@ function manageHtml() {
     ${body}`;
 }
 
+/* لوحة العملاء الذين تنتهي جلساتهم قريبًا (خلال 7 أيام أو منتهية) */
+function expiringClientsHtml() {
+  const items = expiryAlerts();
+  const expiredCount = items.filter((x) => x.days < 0).length;
+  const soonCount = items.length - expiredCount;
+
+  const rows = items.map(({ c, days }) => {
+    const chip = expiryChip(days);
+    return `
+      <tr>
+        <td><strong>${esc(c.name)}</strong></td>
+        <td>${esc(c.phone || '—')}</td>
+        <td>${esc(captainName(c.captainId))}</td>
+        <td>${dateValue(fmtShort(c.subEnd))}</td>
+        <td><span class="badge ${chip.cls}">${chip.label} (${days} ${T('يوم')})</span></td>
+        <td><button class="btn xs outline" type="button" data-act="open-client" data-id="${c.id}">${T('فتح')}</button></td>
+      </tr>`;
+  }).join('');
+
+  const cards = items.map(({ c, days }) => {
+    const chip = expiryChip(days);
+    return `
+      <div class="cmp-card">
+        <div class="top"><span class="nm">${esc(c.name)}</span><span class="badge ${chip.cls}">${chip.label} (${days} ${T('يوم')})</span></div>
+        <div class="row-sub">${esc(captainName(c.captainId))}${c.phone ? ' · ' + esc(c.phone) : ''}</div>
+        <div class="row-sub">${T('ينتهي')}: ${dateValue(fmtShort(c.subEnd))}</div>
+        <div style="margin-top:8px"><button class="btn xs outline" type="button" data-act="open-client" data-id="${c.id}">${T('فتح')}</button></div>
+      </div>`;
+  }).join('');
+
+  const empty = `<div class="empty"><div class="big">✅</div>${T('لا توجد جلسات منتهية أو قريبة من الانتهاء')}</div>`;
+
+  return `
+    <div class="card">
+      <div class="card-title">${T('الجلسات المنتهية أو المنتهية خلال 7 أيام')}</div>
+      <div class="note">${T('يعرض العملاء الذين انتهت باقتهم أو تنتهي خلال أسبوع، مرتبين من الأقرب انتهاءً')}.</div>
+      <div class="stats" style="grid-template-columns:1fr 1fr 1fr">
+        <div class="stat"><div class="n">${items.length}</div><div class="l">${T('الإجمالي')}</div></div>
+        <div class="stat red"><div class="n">${expiredCount}</div><div class="l">${T('منتهية')}</div></div>
+        <div class="stat green"><div class="n">${soonCount}</div><div class="l">${T('تنتهي قريبًا')}</div></div>
+      </div>
+      ${items.length ? `
+      <div class="table-wrap desk">
+        <table class="cmp">
+          <thead>
+            <tr>
+              <th>${T('العميل')}</th>
+              <th>${T('الهاتف')}</th>
+              <th>${T('الكابتن')}</th>
+              <th>${T('تاريخ الانتهاء')}</th>
+              <th>${T('الحالة')}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      <div class="cmp-cards">${cards}</div>` : empty}
+    </div>`;
+}
+
 function captainsMgrHtml() {
   const month = ymOf(todayStr());
   const rows = captains().map((c) => {
@@ -3271,6 +3353,9 @@ function wireInputs() {
 
   const cap = document.getElementById('capFilter');
   if (cap) cap.addEventListener('change', () => { S.capFilter = cap.value; render(); });
+
+  const gf = document.getElementById('groupFilter');
+  if (gf) gf.addEventListener('change', () => { S.groupFilter = gf.value; render(); });
 
   const dp = document.getElementById('datePick');
   if (dp) dp.addEventListener('change', () => { S.date = dp.value || todayStr(); render(); });
@@ -4209,13 +4294,29 @@ root.addEventListener('click', async (e) => {
     if (act === 'add-payment') {
       const c = clients().find((x) => x.id === t.dataset.id);
       if (!c) return;
-      const amount = prompt(T('ادخل montant الدفعة:'));
+      const amount = prompt(T('ادخل مبلغ الدفعة:'));
       if (!amount || isNaN(amount) || Number(amount) <= 0) { toast(T('مبلغ غير صحيح'), 'err'); return; }
       const reason = prompt(T('ادخل سبب الدفعة:'));
       if (!reason) { toast(T('السبب مطلوب'), 'err'); return; }
       await api('payment.save', { clientId: c.id, amount: amount, reason: reason });
       await refresh();
       toast(T('تم تسجيل الدفعة'), 'ok');
+      return;
+    }
+
+    if (act === 'transfer-client') {
+      const c = clients().find((x) => x.id === t.dataset.id);
+      if (!c) return;
+      const sel = document.getElementById('transferCaptain');
+      const newCaptainId = sel ? sel.value : '';
+      if (!newCaptainId) { toast(T('اختر الكابتن الجديد'), 'err'); return; }
+      const newName = (captains().find((x) => x.id === newCaptainId) || {}).name || '';
+      if (!confirm(T('نقل') + ' ' + c.name + ' → ' + newName + '؟')) return;
+      try {
+        await api('client.transfer', { clientId: c.id, newCaptainId: newCaptainId });
+        await refresh();
+        toast(T('تم نقل العميل بنجاح'), 'ok');
+      } catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
