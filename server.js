@@ -111,8 +111,15 @@ async function loadDbAsync() {
         }
         throw new Error('بيانات التخزين الخارجي غير صالحة');
       }
-      // المفتاح غير موجود فعلاً (أول تشغيل): ابدأ من seed.json ثم ارفعه
+      // المفتاح غير موجود: قد يكون أول تشغيل حقيقي أو فقدان/تفريغ لقاعدة البيانات الحالية.
+      // حماية من الاستبدال الصامت ببيانات seed القديمة: لا نزرع التخزين الخارجي إلا بتصريح صريح
+      // (SEED_REMOTE=1 لأول تشغيل فقط) أو بوجود db.json محلي قدّمه المشغّل.
+      if (process.env.SEED_REMOTE !== '1' && !fs.existsSync(DB_FILE)) {
+        console.error('[remote] التخزين الخارجي فارغ ولم يُصرّح بزرع البيانات الأولية. أوقف السيرفر لحماية البيانات: اضبط SEED_REMOTE=1 لأول تشغيل فقط، أو استعد نسخة احتياطية في Upstash.');
+        process.exit(1);
+      }
       const first = loadDb();
+      console.warn('[remote] ⚠️ زرع البيانات الأولية في التخزين الخارجي (أول تشغيل)');
       await remoteCmd(['SET', REMOTE_KEY, JSON.stringify(first)]);
       console.log('[db] أول تشغيل: تم رفع البيانات الأولية للتخزين الخارجي');
       return first;
@@ -804,6 +811,17 @@ function stateFor(acc) {
     state.activityLog = (db.activityLog || []).slice(0, 300); // آخر 300 عملية نشاط
     state.loginLog = (db.loginLog || []).slice(0, 100); // آخر 100 محاولة دخول فاشلة
     state.payments = Array.isArray(db.payments) ? db.payments.slice(0, 5000) : []; // سجل المدفوعات للوحة القيادة
+    state.clientTrash = (db.clientTrash || [])
+      .filter((item) => item && item.client)
+      .map((item) => ({
+        id: item.client.id,
+        name: item.client.name || '',
+        code: item.client.code || '',
+        phone: item.client.phone || '',
+        captainId: item.client.captainId || '',
+        subEnd: item.client.subEnd || '',
+        deletedAt: item.deletedAt || '',
+      })); // سلة مهملات العملاء (للاستعادة من الإدارة)
   }
   return state;
 }
@@ -928,43 +946,6 @@ function nextRotationCaptainId() {
   return selected ? selected.id : '';
 }
 
-/* --- تصنيف العملاء حسب الحالة --- */
-function classifyClient(c) {
-  const total = c.sessions || 0;
-  const attended = attendedOf(c);
-  const due = dueOf(c);
-  const expired = isExpired(c);
-  const attendancePct = total ? Math.round((attended / total) * 100) : 0;
-
-  let group = 'unknown';
-  let groupCls = '';
-  let groupLabel = '';
-
-  if (expired) {
-    group = 'expired';
-    groupCls = 'danger';
-    groupLabel = 'منتهي';
-  } else if (due > 0 && due <= 7) {
-    group = 'at_risk';
-    groupCls = 'warn';
-    groupLabel = 'ينتهي قريباً';
-  } else if (attendancePct >= 80) {
-    group = 'excellent';
-    groupCls = 'ok';
-    groupLabel = 'متميز';
-  } else if (attendancePct >= 50) {
-    group = 'average';
-    groupCls = 'soon';
-    groupLabel = 'معتدل';
-  } else {
-    group = 'poor';
-    groupCls = 'danger';
-    groupLabel = 'متردد';
-  }
-
-  return { group, groupCls, groupLabel, attendancePct, due, expired };
-}
-
 const ops = {
   /* ---------------------------------------------------------- clients */
   'client.save'(acc, data) {
@@ -1015,9 +996,6 @@ const ops = {
     const clientId = cleanStr(data.clientId, 40);
     if (!clientId) throw new HttpError(400, 'اختر العميل أولاً');
     const client = findClient(clientId);
-    if (acc.role === 'coach' && client.captainId !== acc.refId) {
-      throw new HttpError(403, 'غير مصرح بك recording payment لعميل غير تابع لك');
-    }
     const amount = toMoney(data.amount);
     if (!amount) throw new HttpError(400, 'مبلغ الدفعة مطلوب');
     const reason = cleanStr(data.reason, 200);

@@ -319,11 +319,11 @@ async function flushOfflineQueue() {
           return;
         }
         if (isNetworkError(e)) { break; } // لسه أوفلاين/ضعيف
-        // خطأ من السيرفر (تعارض/صلاحية) — نتخطى العنصر حتى لا يعلق الطابور
-        console.warn('offline sync skip', item.op, e);
-        toast(T('فشل رفع التعديل — خطأ من السيرفر'), 'err');
-        // لا نزيل العنصر من الطابور لنتمكن من إعادة المحاولة لاحقاً
-        break; // نتوقف عن المحاولة ونبقي العنصر ليتم إعادة المحاولة يدوياً أو في الدورة القادمة
+        // خطأ من السيرفر (تعارض/صلاحية): نحذف العنصر المرفوض ونكمل الباقي حتى لا يعلق الطابور
+        console.warn('offline sync drop', item.op, e);
+        q.shift();
+        writeOfflineQueue(q);
+        toast(T('فشل رفع أحد التعديلات المحفوظة (تم تجاوزه): ') + item.op, 'err');
       }
     }
   } finally {
@@ -970,22 +970,26 @@ function expiryChip(days) {
 function classifyClient(c) {
   const total = c.sessions || 0;
   const attended = attendedOf(c);
-  const due = dueOf(c);
   const expired = isExpired(c);
+  const daysToEnd = c.subEnd ? Math.round((parseISO(c.subEnd) - parseISO(todayStr())) / 86400000) : null;
   const attendancePct = total ? Math.round((attended / total) * 100) : 0;
 
-  let group = 'unknown';
-  let groupCls = '';
-  let groupLabel = '';
+  let group = 'nodata';
+  let groupCls = 'gray';
+  let groupLabel = T('بدون جلسات محددة');
 
   if (expired) {
     group = 'expired';
     groupCls = 'danger';
     groupLabel = T('منتهي');
-  } else if (due > 0 && due <= 7) {
+  } else if (daysToEnd !== null && daysToEnd <= 7) {
     group = 'at_risk';
     groupCls = 'warn';
     groupLabel = T('ينتهي قريباً');
+  } else if (!total) {
+    group = 'nodata';
+    groupCls = 'gray';
+    groupLabel = T('بدون جلسات محددة');
   } else if (attendancePct >= 80) {
     group = 'excellent';
     groupCls = 'ok';
@@ -1000,7 +1004,7 @@ function classifyClient(c) {
     groupLabel = T('متردد');
   }
 
-  return { group, groupCls, groupLabel, attendancePct, due, expired };
+  return { group, groupCls, groupLabel, attendancePct, daysToEnd, due: dueOf(c), expired };
 }
 
 function filteredClients() {
@@ -1594,7 +1598,7 @@ function clientHtml() {
       <div class="kv"><span class="k">${T("عدد الجلسات")}</span><span class="v">${total || '—'}</span></div>
       ${S.me.role === 'manager' ? `<div class="kv"><span class="k">${T("حضور الكابتن")}</span><span class="v">${coachCount(c)}</span></div>
       <div class="kv"><span class="k">${T("حضور الريسيبشن")}</span><span class="v">${recCount(c)}</span></div>` : ''}
-      <div class="kv"><span class="k">${T("حضور (احسب جهة")})</span><span class="v">${att}</span></div>
+      <div class="kv"><span class="k">${T("الحضور المحسوب")}</span><span class="v">${att}</span></div>
       ${S.me.role === 'manager' && c.attLegacy ? `<div class="kv"><span class="k">${T("المسجل بالشيت القديم")}</span><span class="v">${c.attLegacy}</span></div>` : ''}
     </div>
 
@@ -1616,7 +1620,7 @@ function clientHtml() {
           <table class="cmp">
             <thead>
               <tr>
-                <th>${T("التاريخ")}</th><th>${T("المبلغ")}</th><th>${T("السبب")}</th><th>${T("Added by")}</th>
+                <th>${T("التاريخ")}</th><th>${T("المبلغ")}</th><th>${T("السبب")}</th><th>${T("بواسطة")}</th>
               </tr>
             </thead>
             <tbody>
@@ -1674,11 +1678,6 @@ function clientHtml() {
       </div>
     </div>
 
-    <div class="card" style="margin-top:8px">
-      <div class="card-title">${T("استعادة من سلة المهملات")}</div>
-      <button class="btn xs danger" data-act="restore-client" data-id="${c.id}">${T("استRestore")}</button>
-      <span class="muted small">${T("يُسترد العميل مع كل بياناته")}</span></div>
-
     <div class="card">
       <div class="card-title">${T("سجل التواريخ")}</div>
       ${attendanceChipsHtml(c)}
@@ -1725,11 +1724,6 @@ function receptionAttendanceHtml(c) {
         <button class="btn sm" data-act="add-att" data-id="${c.id}">${T("تسجيل حضور")}</button>
       </div>
     </div>
-
-    <div class="card" style="margin-top:8px">
-      <div class="card-title">${T("استعادة من سلة المهملات")}</div>
-      <button class="btn xs danger" data-act="restore-client" data-id="${c.id}">${T("استRestore")}</button>
-      <span class="muted small">${T("يُسترد العميل مع كل بياناته")}</span></div>
 
     <div class="card">
       <div class="card-title">${T("سجل التواريخ")}</div>
@@ -3144,7 +3138,8 @@ function manageHtml() {
     ['settings', T('الإعدادات')],
     ['data', T('النسخ والتصدير')],
     ['deletionLog', T('سجل الحذف')],
-    ['expiring', T('Workاء عرض الجلسات')],
+    ['expiring', T('الجلسات المنتهية قريبًا')],
+    ['trash', T('سلة المهملات')],
   ];
 
   let body = '';
@@ -3156,6 +3151,7 @@ function manageHtml() {
   else if (S.mtab === 'data') body = dataMgrHtml();
   else if (S.mtab === 'deletionLog') body = deletionLogMgrHtml();
   else if (S.mtab === 'expiring') body = expiringClientsHtml();
+  else if (S.mtab === 'trash') body = trashMgrHtml();
 
   return `
     <div class="tabs">
@@ -3169,6 +3165,7 @@ function expiringClientsHtml() {
   const items = expiryAlerts();
   const expiredCount = items.filter((x) => x.days < 0).length;
   const soonCount = items.length - expiredCount;
+  const noPhoneCount = items.filter((x) => !x.c.phone).length;
 
   const rows = items.map(({ c, days }) => {
     const chip = expiryChip(days);
@@ -3200,6 +3197,7 @@ function expiringClientsHtml() {
     <div class="card">
       <div class="card-title">${T('الجلسات المنتهية أو المنتهية خلال 7 أيام')}</div>
       <div class="note">${T('يعرض العملاء الذين انتهت باقتهم أو تنتهي خلال أسبوع، مرتبين من الأقرب انتهاءً')}.</div>
+      ${noPhoneCount ? `<div class="note phone-backfill-note">⚠️ ${noPhoneCount} ${T('من هؤلاء العملاء بلا رقم هاتف — لا يمكن مراسلتهم. حدّث أرقامهم من تعديل بيانات العميل')}.</div>` : ''}
       <div class="stats" style="grid-template-columns:1fr 1fr 1fr">
         <div class="stat"><div class="n">${items.length}</div><div class="l">${T('الإجمالي')}</div></div>
         <div class="stat red"><div class="n">${expiredCount}</div><div class="l">${T('منتهية')}</div></div>
@@ -3222,6 +3220,63 @@ function expiringClientsHtml() {
         </table>
       </div>
       <div class="cmp-cards">${cards}</div>` : empty}
+    </div>`;
+}
+
+/* سلة مهملات العملاء المحذوفين — متاحة للمدير، وتُحذف نهائيًا بعد 30 يومًا */
+function trashMgrHtml() {
+  const items = (S.state.clientTrash || []).slice().sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+  const daysLeft = (deletedAt) => {
+    const t = Date.parse(deletedAt || '');
+    if (!isFinite(t)) return null;
+    return Math.max(0, Math.ceil((t + 30 * 86400000 - Date.now()) / 86400000));
+  };
+
+  const rows = items.map((it) => {
+    const dl = daysLeft(it.deletedAt);
+    return `
+      <tr>
+        <td><strong>${esc(it.name || '—')}</strong></td>
+        <td>${esc(it.phone || '—')}</td>
+        <td>${esc(captainName(it.captainId))}</td>
+        <td>${it.deletedAt ? dateValue(fmtDate(it.deletedAt)) : '—'}</td>
+        <td><span class="badge ${dl !== null && dl <= 3 ? 'danger' : 'amber'}">${dl !== null ? dl + ' ' + T('يوم متبقي') : '—'}</span></td>
+        <td><button class="btn xs success" type="button" data-act="restore-client" data-id="${it.id}">${T('استعادة')}</button></td>
+      </tr>`;
+  }).join('');
+
+  const cards = items.map((it) => {
+    const dl = daysLeft(it.deletedAt);
+    return `
+      <div class="cmp-card">
+        <div class="top"><span class="nm">${esc(it.name || '—')}</span><span class="badge ${dl !== null && dl <= 3 ? 'danger' : 'amber'}">${dl !== null ? dl + ' ' + T('يوم متبقي') : ''}</span></div>
+        <div class="row-sub">${esc(captainName(it.captainId))}${it.phone ? ' · ' + esc(it.phone) : ''}</div>
+        <div class="row-sub">${T('حُذف في')}: ${it.deletedAt ? dateValue(fmtDate(it.deletedAt)) : '—'}</div>
+        <div style="margin-top:8px"><button class="btn xs success" type="button" data-act="restore-client" data-id="${it.id}">${T('استعادة')}</button></div>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="card">
+      <div class="card-title">🗑️ ${T('سلة مهملات العملاء')} (${items.length})</div>
+      <div class="note">${T('العملاء المحذوفون يُحتفظ بهم هنا 30 يومًا ثم يُحذفون نهائيًا. إعادة العميل تستعيده بكل بياناته وحضوره ومدفوعاته')}.</div>
+      ${items.length ? `
+      <div class="table-wrap desk">
+        <table class="cmp">
+          <thead>
+            <tr>
+              <th>${T('العميل')}</th>
+              <th>${T('الهاتف')}</th>
+              <th>${T('الكابتن')}</th>
+              <th>${T('تاريخ الحذف')}</th>
+              <th>${T('متبقي قبل الحذف النهائي')}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      <div class="cmp-cards">${cards}</div>` : `<div class="empty"><div class="big">🗑️</div>${T('سلة المهملات فارغة')}</div>`}
     </div>`;
 }
 
@@ -4528,20 +4583,23 @@ root.addEventListener('click', async (e) => {
     if (act === 'del-client') {
       const c = clients().find((x) => x.id === t.dataset.id);
       if (!c) return;
-      if (!confirm(T('حذف العميل "') + c.name + T('" نهائياً؟'))) return;
-      await api('client.delete', { id: c.id });
-      await refresh();
-      toast(T('تم الحذف'), 'ok');
+      if (!confirm(T('حذف العميل "') + c.name + T('"؟ سيُنقل إلى سلة المهملات ويمكن استعادته خلال 30 يومًا'))) return;
+      try {
+        await api('client.delete', { id: c.id });
+        await refresh();
+        toast(T('تم نقل العميل إلى سلة المهملات'), 'ok');
+      } catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
     if (act === 'restore-client') {
-      const c = clients().find((x) => x.id === t.dataset.id);
-      if (!c) return;
-      if (c._inTrash === false) { toast(T('هذا العميل ليس في سلة المهملات'), 'err'); return; }
-      await api('client.restore', { id: c.id });
-      await refresh();
-      toast(T('تم استعادة العميل'), 'ok');
+      const item = (S.state.clientTrash || []).find((x) => x.id === t.dataset.id);
+      if (!item) { toast(T('هذا العميل ليس في سلة المهملات'), 'err'); return; }
+      try {
+        await api('client.restore', { id: item.id });
+        await refresh();
+        toast(T('تم استعادة العميل'), 'ok');
+      } catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
@@ -4552,9 +4610,11 @@ root.addEventListener('click', async (e) => {
       if (!amount || isNaN(amount) || Number(amount) <= 0) { toast(T('مبلغ غير صحيح'), 'err'); return; }
       const reason = prompt(T('ادخل سبب الدفعة:'));
       if (!reason) { toast(T('السبب مطلوب'), 'err'); return; }
-      await api('payment.save', { clientId: c.id, amount: amount, reason: reason });
-      await refresh();
-      toast(T('تم تسجيل الدفعة'), 'ok');
+      try {
+        await api('payment.save', { clientId: c.id, amount: amount, reason: reason });
+        await refresh();
+        toast(T('تم تسجيل الدفعة'), 'ok');
+      } catch (err) { toast(T(err.message), 'err'); }
       return;
     }
 
