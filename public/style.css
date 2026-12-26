@@ -1024,3 +1024,13 @@ input.chip-select[type="date"] {
 ::-webkit-scrollbar-track { background: var(--bg-2); }
 ::-webkit-scrollbar-thumb { background: #2a3a5a; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #3a4f7a; }
+
+/* ---------------------------------------------------------- dashboard */
+.dash-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+@media (max-width: 720px) { .dash-two { grid-template-columns: 1fr; } }
+.dash-chart { display: flex; align-items: flex-end; gap: 8px; height: 170px; padding-top: 6px; }
+.dash-bar { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; min-width: 0; }
+.dash-bar-val { font-size: 10.5px; color: var(--muted); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dash-bar-track { flex: 1; width: 100%; max-width: 34px; display: flex; align-items: flex-end; background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dash-bar-track i { display: block; width: 100%; background: linear-gradient(180deg, var(--brand-2), var(--brand)); border-radius: 8px 8px 0 0; transition: height .25s ease; }
+.dash-bar-lbl { font-size: 10.5px; color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }

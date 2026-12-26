@@ -674,6 +674,7 @@ function clientView(c, acc) {
     out.paid = c.paid || 0;
     out.attCoach = c.attCoach || [];
     out.attRec = c.attRec || [];
+    out.payments = (db.payments || []).filter((p) => p && p.clientId === c.id);
   } else if (acc.role === 'coach') {
     out.total = c.total || 0;
     out.paid = c.paid || 0;
@@ -802,6 +803,7 @@ function stateFor(acc) {
     state.deletionLog = (db.deletionLog || []).slice(0, 200); // آخر 200 عملية حذف
     state.activityLog = (db.activityLog || []).slice(0, 300); // آخر 300 عملية نشاط
     state.loginLog = (db.loginLog || []).slice(0, 100); // آخر 100 محاولة دخول فاشلة
+    state.payments = Array.isArray(db.payments) ? db.payments.slice(0, 5000) : []; // سجل المدفوعات للوحة القيادة
   }
   return state;
 }

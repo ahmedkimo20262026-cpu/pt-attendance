@@ -119,6 +119,7 @@ const S = {
   cmpTo: '',
   cmpCap: 'all',
   cmpStatus: 'all',
+  dashMonth: ymOf(todayStr()),
   plansClientId: '',
   plansCaptainId: '',
   rotationPick: 'all',
@@ -1030,6 +1031,7 @@ function filteredClients() {
 /* ------------------------------------------------------------- navigation */
 let VIEWS = {
   home: { label: T('الحضور'), ico: '✓' },
+  dashboard: { label: T('لوحة القيادة'), ico: '📊', mgr: true },
   clients: { label: T('العملاء'), ico: '👥' },
   rotation: { label: T('روتيشن العملاء'), ico: '↻', rotation: true },
   floor: { label: T('مهام الفلور'), ico: '🧰', floor: true },
@@ -1121,6 +1123,7 @@ function viewHtml() {
   if (S.me.role === 'reception' && !['home', 'client', 'me'].includes(S.view)) return homeHtml();
   switch (S.view) {
     case 'home': return homeHtml();
+    case 'dashboard': return S.me.role === 'manager' ? dashboardHtml() : homeHtml();
     case 'clients': return clientsHtml();
     case 'rotation': return rotationHtml();
     case 'client': return clientHtml();
@@ -1132,6 +1135,245 @@ function viewHtml() {
     case 'me': return meHtml();
     default: return homeHtml();
   }
+}
+
+/* ------------------------------------------------------------- dashboard */
+function dashMonthKey() {
+  const m = S.dashMonth || ymOf(todayStr());
+  return /^\d{4}-\d{2}$/.test(m) ? m : ymOf(todayStr());
+}
+
+function dashStatsFor(ym) {
+  const list = clients();
+  const payments = Array.isArray(S.state.payments) ? S.state.payments : [];
+  const inMonth = (d) => typeof d === 'string' && d.slice(0, 7) === ym;
+
+  const monthPayments = payments.filter((p) => p && inMonth(p.date));
+  const revenue = monthPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+
+  let attendance = 0;
+  const attendees = new Set();
+  const byCaptain = {};
+  const clientAtt = {}; // clientId -> عدد أيام الحضور في الشهر
+
+  for (const c of list) {
+    const dates = new Set();
+    for (const d of (c.attCoach || [])) if (inMonth(d)) dates.add(d);
+    for (const d of (c.attRec || [])) if (inMonth(d)) dates.add(d);
+    attendance += dates.size;
+    if (dates.size) attendees.add(c.id);
+    clientAtt[c.id] = dates.size;
+    if (!byCaptain[c.captainId]) byCaptain[c.captainId] = { clients: 0, attendance: 0, revenue: 0, newClients: 0 };
+    if (c.active !== false) byCaptain[c.captainId].clients += 1;
+    byCaptain[c.captainId].attendance += dates.size;
+  }
+
+  // توزيع إيراد الشهر على الكباتن حسب كابتن العميل
+  const captainByClient = {};
+  for (const c of list) captainByClient[c.id] = c.captainId || '';
+  for (const p of monthPayments) {
+    const capId = captainByClient[p.clientId] || '';
+    if (!byCaptain[capId]) byCaptain[capId] = { clients: 0, attendance: 0, revenue: 0, newClients: 0 };
+    byCaptain[capId].revenue += Number(p.amount) || 0;
+  }
+
+  const newClients = list.filter((c) => inMonth(c.createdAt || c.distributedAt || '')).length;
+  for (const c of list) {
+    if (inMonth(c.createdAt || c.distributedAt || '') && c.active !== false && byCaptain[c.captainId]) {
+      byCaptain[c.captainId].newClients += 1;
+    }
+  }
+
+  const renewals = list.filter((c) => {
+    if (!inMonth(c.subStart || '')) return false;
+    const created = (c.createdAt || c.distributedAt || '').slice(0, 7);
+    return created !== ym;
+  }).length;
+
+  // أفضل العملاء حضورًا في الشهر
+  const topClients = list
+    .map((c) => ({ c, days: clientAtt[c.id] || 0 }))
+    .filter((x) => x.days > 0)
+    .sort((a, b) => b.days - a.days)
+    .slice(0, 5);
+
+  return { ym, revenue, paymentCount: monthPayments.length, attendance, attendees: attendees.size, newClients, renewals, byCaptain, topClients };
+}
+
+function dashDeltaBadge(now, before) {
+  if (!before) return now > 0 ? `<span class="badge green">${T('جديد')}</span>` : '';
+  const diff = Math.round(((now - before) / before) * 100);
+  if (diff === 0) return `<span class="badge gray">0%</span>`;
+  return `<span class="badge ${diff > 0 ? 'green' : 'red'}">${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}%</span>`;
+}
+
+function dashBarChart(title, months, values, fmt) {
+  const max = Math.max(1, ...values);
+  const bars = months.map((m, i) => {
+    const v = values[i];
+    const h = Math.max(2, Math.round((v / max) * 100));
+    return `
+      <div class="dash-bar" title="${monthTitle(m)}: ${fmt(v)}">
+        <div class="dash-bar-val">${fmt(v)}</div>
+        <div class="dash-bar-track"><i style="height:${h}%"></i></div>
+        <div class="dash-bar-lbl">${monthTitle(m)}</div>
+      </div>`;
+  }).join('');
+  return `<div class="card"><div class="card-title">${title}</div><div class="dash-chart">${bars}</div></div>`;
+}
+
+function dashboardHtml() {
+  const month = dashMonthKey();
+  const cur = dashStatsFor(month);
+  const prev = dashStatsFor(shiftMonth(month, -1));
+
+  const activeClients = clients().filter((c) => c.active !== false);
+  const dueTotal = activeClients.reduce((s, c) => s + dueOf(c), 0);
+  const expiredCount = activeClients.filter((c) => isExpired(c)).length;
+  const expiringSoon = expiryAlerts().length;
+
+  // اتجاه آخر 6 أشهر حتى الشهر المختار
+  const months = [];
+  for (let i = 5; i >= 0; i--) months.push(shiftMonth(month, -i));
+  const revSeries = months.map((m) => dashStatsFor(m));
+  const revenueChart = dashBarChart(T('الإيرادات آخر 6 أشهر'), months, revSeries.map((x) => x.revenue), (v) => money(v));
+  const attChart = dashBarChart(T('أيام الحضور آخر 6 أشهر'), months, revSeries.map((x) => x.attendance), (v) => String(v));
+
+  // جدول الكباتن
+  const capRows = captains().map((cap) => {
+    const s = cur.byCaptain[cap.id] || { clients: 0, attendance: 0, revenue: 0, newClients: 0 };
+    return { cap, s };
+  }).sort((a, b) => b.s.revenue - a.s.revenue);
+
+  const capTableRows = capRows.map(({ cap, s }) => `
+    <tr>
+      <td><strong>${esc(cap.name)}</strong></td>
+      <td class="num">${s.clients}</td>
+      <td class="num">${s.newClients}</td>
+      <td class="num">${s.attendance}</td>
+      <td class="num">${money(s.revenue)}</td>
+    </tr>`).join('');
+
+  const capCards = capRows.map(({ cap, s }) => `
+    <div class="cmp-card">
+      <div class="top"><span class="nm">${esc(cap.name)}</span><span class="badge blue">${money(s.revenue)}</span></div>
+      <div class="counts">
+        <div><div class="n">${s.clients}</div><div class="l">${T('عملاء')}</div></div>
+        <div><div class="n">${s.newClients}</div><div class="l">${T('جدد')}</div></div>
+        <div><div class="n">${s.attendance}</div><div class="l">${T('حضور')}</div></div>
+      </div>
+    </div>`).join('');
+
+  const topRows = cur.topClients.map(({ c, days }) => `
+    <tr>
+      <td><strong>${esc(c.name)}</strong></td>
+      <td>${esc(captainName(c.captainId))}</td>
+      <td class="num">${days} ${T('يوم')}</td>
+    </tr>`).join('');
+
+  return `
+    <div class="toolbar">
+      <button class="btn sm ghost" data-act="dash-month" data-delta="-1">‹</button>
+      <input type="month" class="chip-select" id="dashMonth" value="${month}">
+      <button class="btn sm ghost" data-act="dash-month" data-delta="1">›</button>
+      <span class="badge blue">${monthTitle(month)}</span>
+      <span style="flex:1"></span>
+    </div>
+
+    <div class="stats">
+      <div class="stat green">
+        <div class="n">${money(cur.revenue)}</div>
+        <div class="l">${T('إيرادات الشهر')} ${dashDeltaBadge(cur.revenue, prev.revenue)}</div>
+      </div>
+      <div class="stat blue">
+        <div class="n">${cur.attendance}</div>
+        <div class="l">${T('أيام الحضور')} ${dashDeltaBadge(cur.attendance, prev.attendance)}</div>
+      </div>
+      <div class="stat">
+        <div class="n">${cur.newClients}</div>
+        <div class="l">${T('عملاء جدد')} ${dashDeltaBadge(cur.newClients, prev.newClients)}</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="n">${cur.renewals}</div>
+        <div class="l">${T('تجديدات الشهر')}</div>
+      </div>
+      <div class="stat blue">
+        <div class="n">${cur.attendees}</div>
+        <div class="l">${T('عملاء حضروا')}</div>
+      </div>
+      <div class="stat">
+        <div class="n">${cur.paymentCount}</div>
+        <div class="l">${T('عدد الدفعات')}</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat red">
+        <div class="n">${money(dueTotal)}</div>
+        <div class="l">${T('إجمالي المتأخرات')}</div>
+      </div>
+      <div class="stat red">
+        <div class="n">${expiredCount}</div>
+        <div class="l">${T('عملاء منتهية')}</div>
+      </div>
+      <div class="stat amber">
+        <div class="n">${expiringSoon}</div>
+        <div class="l">${T('تنتهي خلال 7 أيام')}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">${T('لمحة سريعة')}</div>
+      <div class="note">${T('إجمالي العملاء النشطين')}: <strong>${activeClients.length}</strong> · ${T('مقارنة بالشهر السابق')} (${monthTitle(shiftMonth(month, -1))}): ${T('الإيرادات')} ${money(prev.revenue)} · ${T('الحضور')} ${prev.attendance}</div>
+    </div>
+
+    <div class="dash-two">
+      ${revenueChart}
+      ${attChart}
+    </div>
+
+    <div class="card">
+      <div class="card-title">${T('أداء الكباتن')} · ${monthTitle(month)}</div>
+      <div class="table-wrap desk">
+        <table class="cmp">
+          <thead>
+            <tr>
+              <th>${T('الكابتن')}</th>
+              <th>${T('العملاء')}</th>
+              <th>${T('جدد')}</th>
+              <th>${T('أيام الحضور')}</th>
+              <th>${T('الإيرادات')}</th>
+            </tr>
+          </thead>
+          <tbody>${capTableRows || `<tr><td colspan="5" class="empty">${T('لا توجد بيانات')}</td></tr>`}</tbody>
+        </table>
+      </div>
+      <div class="cmp-cards">${capCards || `<div class="empty">${T('لا توجد بيانات')}</div>`}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">${T('أكثر العملاء حضورًا')} · ${monthTitle(month)}</div>
+      ${cur.topClients.length ? `
+        <div class="table-wrap">
+          <table class="cmp">
+            <thead><tr><th>${T('العميل')}</th><th>${T('الكابتن')}</th><th>${T('أيام الحضور')}</th></tr></thead>
+            <tbody>${topRows}</tbody>
+          </table>
+        </div>` : `<div class="empty">${T('لا يوجد حضور مسجل هذا الشهر')}</div>`}
+    </div>
+
+    <div class="card">
+      <div class="card-title">${T('التنقل')}</div>
+      <div class="row-actions">
+        <button class="btn sm outline" data-act="nav" data-view="home">${T('الحضور')}</button>
+        <button class="btn sm outline" data-act="nav" data-view="clients">${T('العملاء')}</button>
+        <button class="btn sm outline" data-act="nav" data-view="compare">${T('المقارنة')}</button>
+        <button class="btn sm outline" data-act="mtab-jump" data-k="expiring">${T('الجلسات المنتهية')}</button>
+      </div>
+    </div>`;
 }
 
 /* ------------------------------------------------------------------ home */
@@ -3357,6 +3599,9 @@ function wireInputs() {
   const gf = document.getElementById('groupFilter');
   if (gf) gf.addEventListener('change', () => { S.groupFilter = gf.value; render(); });
 
+  const dm = document.getElementById('dashMonth');
+  if (dm) dm.addEventListener('change', () => { S.dashMonth = dm.value || ymOf(todayStr()); render(); });
+
   const dp = document.getElementById('datePick');
   if (dp) dp.addEventListener('change', () => { S.date = dp.value || todayStr(); render(); });
 
@@ -4038,6 +4283,15 @@ root.addEventListener('click', async (e) => {
 
     if (act === 'mtab') { S.mtab = t.dataset.k; render(); return; }
 
+    if (act === 'mtab-jump') { S.mtab = t.dataset.k; S.view = 'manage'; render(); return; }
+
+    if (act === 'dash-month') {
+      const delta = Number(t.dataset.delta) || 0;
+      S.dashMonth = shiftMonth(dashMonthKey(), delta);
+      render();
+      return;
+    }
+
     if (act === 'rotation-add') { openCaptainModal(null); return; }
     if (act === 'rotation-add-client') { openRotationClientModal(null); return; }
     if (act === 'edit-rotation-client') {
@@ -4675,6 +4929,7 @@ function rebuildTranslatedTexts() {
   ];
   VIEWS = {
     home: { label: T('الحضور'), ico: '✓' },
+    dashboard: { label: T('لوحة القيادة'), ico: '📊', mgr: true },
     clients: { label: T('العملاء'), ico: '👥' },
     rotation: { label: T('روتيشن العملاء'), ico: '↻', rotation: true },
     floor: { label: T('مهام الفلور'), ico: '🧰', floor: true },
