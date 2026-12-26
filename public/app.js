@@ -101,6 +101,7 @@ const S = {
   q: '',
   capFilter: 'all',
   statusFilter: 'all',
+  groupFilter: 'all',
   calMonth: ymOf(todayStr()),
   mtab: 'captains',
   activityRole: 'all',
@@ -319,8 +320,9 @@ async function flushOfflineQueue() {
         if (isNetworkError(e)) { break; } // لسه أوفلاين/ضعيف
         // خطأ من السيرفر (تعارض/صلاحية) — نتخطى العنصر حتى لا يعلق الطابور
         console.warn('offline sync skip', item.op, e);
-        q.shift();
-        writeOfflineQueue(q);
+        toast(T('فشل رفع التعديل — خطأ من السيرفر'), 'err');
+        // لا نزيل العنصر من الطابور لنتمكن من إعادة المحاولة لاحقاً
+        break; // نتوقف عن المحاولة ونبقي العنصر ليتم إعادة المحاولة يدوياً أو في الدورة القادمة
       }
     }
   } finally {
@@ -963,8 +965,46 @@ function expiryChip(days) {
   return { cls: 'soon', label: T('ينتهي هذا الأسبوع') };
 }
 
+/* --- تصنيف العملاء حسب الحالة --- */
+function classifyClient(c) {
+  const total = c.sessions || 0;
+  const attended = attendedOf(c);
+  const due = dueOf(c);
+  const expired = isExpired(c);
+  const attendancePct = total ? Math.round((attended / total) * 100) : 0;
+
+  let group = 'unknown';
+  let groupCls = '';
+  let groupLabel = '';
+
+  if (expired) {
+    group = 'expired';
+    groupCls = 'danger';
+    groupLabel = T('منتهي');
+  } else if (due > 0 && due <= 7) {
+    group = 'at_risk';
+    groupCls = 'warn';
+    groupLabel = T('ينتهي قريباً');
+  } else if (attendancePct >= 80) {
+    group = 'excellent';
+    groupCls = 'ok';
+    groupLabel = T('متميز');
+  } else if (attendancePct >= 50) {
+    group = 'average';
+    groupCls = 'soon';
+    groupLabel = T('معتدل');
+  } else {
+    group = 'poor';
+    groupCls = 'danger';
+    groupLabel = T('متردد');
+  }
+
+  return { group, groupCls, groupLabel, attendancePct, due, expired };
+}
+
 function filteredClients() {
   const q = S.q.trim().toLowerCase();
+  const groupFilter = S.groupFilter || 'all';
   return clients().filter((c) => {
     if (c.active === false) return false;
     if (S.capFilter !== 'all' && c.captainId !== S.capFilter) return false;
@@ -972,6 +1012,12 @@ function filteredClients() {
       const hay = (c.name + ' ' + (c.code || '') + ' ' + (c.phone || '')).toLowerCase();
       if (hay.indexOf(q) < 0) return false;
     }
+    // Apply group filter
+    if (groupFilter !== 'all') {
+      const classification = classifyClient(c);
+      if (classification.group !== groupFilter) return false;
+    }
+    // Existing status filters
     if (S.statusFilter === 'in' && isExpired(c)) return false;
     if (S.statusFilter === 'out' && !isExpired(c)) return false;
     if (S.statusFilter === 'here' && !hasMarked(c, S.date)) return false;
@@ -1145,16 +1191,11 @@ function homeHtml() {
     </div>`;
 }
 
-function rowHtml(c) {
-  const marked = hasMarked(c, S.date);
-  const side = mySide();
-  const att = attendedOf(c);
-  const total = c.sessions || 0;
-  const pct = total ? Math.min(100, Math.round((att / total) * 100)) : 0;
   const barClass = total && att > total ? 'over' : total && att / total > 0.85 ? 'warn' : '';
   const expired = isExpired(c);
   const due = dueOf(c);
-
+  const classification = classifyClient(c);
+  
   const attendanceOnly = S.me.role === 'reception';
   return `
     <div class="row open" data-act="open-client" data-id="${c.id}">
@@ -1164,6 +1205,7 @@ function rowHtml(c) {
           ${expired && !attendanceOnly ? T('<span class="badge red">منتهي</span>') : ''}
           ${c.sessions ? `<span class="badge gray">${att}/${total} ${T("جلسة")}</span>` : ''}
           ${S.me.role === 'manager' && due > 0 ? `<span class="badge amber">${T("مستحق")} ${money(due)}</span>` : ''}
+          ${S.me.role === 'manager' ? `<span class="badge ${classification.groupCls}" title="${classification.groupLabel}">${classification.groupLabel}</span>` : ''}
         </div>
         <div class="row-sub">${esc(captainName(c.captainId))}${!attendanceOnly && c.phone ? T(' · هاتف ') + esc(c.phone) : ''}${!attendanceOnly && c.subEnd ? T(' · ينتهي ') + dateValue(fmtShort(c.subEnd)) : ''}</div>
         ${total ? `<div class="bar"><i class="${barClass}" style="width:${pct}%"></i></div>` : ''}
@@ -1171,8 +1213,7 @@ function rowHtml(c) {
       <button class="att-btn ${marked ? (side === 'coach' ? 'on-coach' : 'on-rec') : ''}"
               data-act="toggle" data-id="${c.id}"
               aria-label="${marked ? T('إلغاء الحضور') : T('تسجيل حضور')}">${marked ? '✓' : ''}</button>
-    </div>`;
-}
+  </div>`;
 
 /* --------------------------------------------------------------- clients */
 function clientsHtml() {
@@ -1188,6 +1229,13 @@ function clientsHtml() {
     .concat(captains().map((c) => `<option value="${c.id}" ${S.capFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`))
     .join('');
 
+  const groupOptions = [T('<option value="all">الكل</option>')]
+    .concat(['excellent', 'average', 'poor', 'at_risk', 'expired'].map((g) => {
+      const labels = { excellent: 'متميز', average: 'معتدل', poor: 'متردد', at_risk: 'ينتهي قريباً', expired: 'منتهي' };
+      return `<option value="${g}" ${S.groupFilter === g ? 'selected' : ''}>${labels[g]}</option>`;
+    }))
+    .join('');
+
   const canSeeMoney = S.me.role === 'manager' || S.me.role === 'coach';
   const totalDue = canSeeMoney
     ? list.reduce((s, c) => s + dueOf(c), 0) : 0;
@@ -1196,6 +1244,7 @@ function clientsHtml() {
     <div class="toolbar">
       <div class="grow"><input class="search" id="q" placeholder="🔍 ${T("بحث بالاسم أو الكود أو الهاتف")}..." value="${esc(S.q)}"></div>
       ${S.me.role !== 'coach' ? `<select class="chip-select" id="capFilter">${capOptions}</select>` : ''}
+      ${S.me.role === 'manager' ? `<select class="chip-select" id="groupFilter">${groupOptions}</select>` : ''}
     </div>
 
     ${S.me.role === 'manager' && list.filter((client) => !client.phone).length
@@ -1310,6 +1359,32 @@ function clientHtml() {
       <div class="kv"><span class="k">${T("المتبقي")}</span><span class="v ${due > 0 ? 'due' : ''}">${money(due)}</span></div>
     </div>` : ''}
 
+    ${S.me.role === 'manager' ? `
+    <div class="card" style="margin-top:8px">
+      <div class="card-title">${T("سجل المدفوعات")}</div>
+      ${c.payments ? `
+        <div class="table-wrap">
+          <table class="cmp">
+            <thead>
+              <tr>
+                <th>${T("التاريخ")}</th><th>${T("المبلغ")}</th><th>${T("السبب")}</th><th>${T("Added by")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${c.payments.map((p) => `<tr><td>${dateValue(p.date)}</td><td>${money(p.amount)}</td><td>${esc(p.reason)}</td><td>${esc(p.addedBy)}</td></tr>`).join('') || `<tr><td colspan="4" class="empty">${T("لا توجد مدفوعات مسجلة")}</td></tr>`}
+            </tbody>
+          </table>
+        </div>` : T('لا توجد مدفوعات مسجلة')}
+      ${c.payments ? `
+        <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line)">
+          <strong>${T("إجمالي المدفوعات")}: ${money(c.payments.reduce((sum, p) => sum + Number(p.amount), 0))}</strong>
+        </div>` : ''}
+      ` : ''}
+      ${c.active !== false ? `
+        <div style="margin-top:10px">
+          <button class="btn xs success" data-act="add-payment" data-id="${c.id}">${T("إضافة دفعة جديدة")}</button>
+        </div>` : ''}
+
     <div class="card">
       <div class="card-title">${T("الحضور")}
         <span class="spacer"></span>
@@ -1335,6 +1410,11 @@ function clientHtml() {
         <button class="btn sm" data-act="add-att" data-id="${c.id}">${T("تسجيل حضور")}</button>
       </div>
     </div>
+
+    <div class="card" style="margin-top:8px">
+      <div class="card-title">${T("استعادة من سلة المهملات")}</div>
+      <button class="btn xs danger" data-act="restore-client" data-id="${c.id}">${T("استRestore")}</button>
+      <span class="muted small">${T("يُسترد العميل مع كل بياناته")}</span></div>
 
     <div class="card">
       <div class="card-title">${T("سجل التواريخ")}</div>
@@ -1382,6 +1462,11 @@ function receptionAttendanceHtml(c) {
         <button class="btn sm" data-act="add-att" data-id="${c.id}">${T("تسجيل حضور")}</button>
       </div>
     </div>
+
+    <div class="card" style="margin-top:8px">
+      <div class="card-title">${T("استعادة من سلة المهملات")}</div>
+      <button class="btn xs danger" data-act="restore-client" data-id="${c.id}">${T("استRestore")}</button>
+      <span class="muted small">${T("يُسترد العميل مع كل بياناته")}</span></div>
 
     <div class="card">
       <div class="card-title">${T("سجل التواريخ")}</div>
@@ -2796,6 +2881,7 @@ function manageHtml() {
     ['settings', T('الإعدادات')],
     ['data', T('النسخ والتصدير')],
     ['deletionLog', T('سجل الحذف')],
+    ['expiring', T('Workاء عرض الجلسات')],
   ];
 
   let body = '';
@@ -2805,7 +2891,8 @@ function manageHtml() {
   else if (S.mtab === 'accounts') body = accountsMgrHtml();
   else if (S.mtab === 'settings') body = settingsMgrHtml();
   else if (S.mtab === 'data') body = dataMgrHtml();
-  else body = deletionLogMgrHtml();
+  else if (S.mtab === 'deletionLog') body = deletionLogMgrHtml();
+  else if (S.mtab === 'expiring') body = expiringClientsHtml();
 
   return `
     <div class="tabs">
@@ -3739,6 +3826,8 @@ function openAlertsModal() {
   const items = expiryAlerts();
   const body = items.length ? items.map(({ c, days }) => {
     const chip = expiryChip(days);
+    const waPhone = normalizeWhatsAppPhone(c.phone);
+    const waUrl = waPhone ? 'https://wa.me/' + waPhone + '?text=' + encodeURIComponent(`${T("أهلاً")} ${esc(c.name)} ${T("جلستك تنتهي قريباً")}`) : '';
     return `
     <div class="alert-row" data-open-alert="${esc(c.id)}">
       <div class="alert-main">
@@ -3749,6 +3838,7 @@ function openAlertsModal() {
         <span class="alert-chip ${chip.cls}">${chip.label}</span>
         <span class="alert-date">${dateValue(fmtShort(c.subEnd))}</span>
       </div>
+      ${waUrl ? `<div class="alert-wa"><a class="btn xs" href="${waUrl}" target="_blank" rel="noopener">${T("إرسال تذكير واتساب")}</a></div>` : ''}
     </div>`;
   }).join('') : `<div class="empty">${T("لا توجد جلسات منتهية أو قريبة من الانتهاء")}</div>`;
 
@@ -4103,6 +4193,29 @@ root.addEventListener('click', async (e) => {
       await api('client.delete', { id: c.id });
       await refresh();
       toast(T('تم الحذف'), 'ok');
+      return;
+    }
+
+    if (act === 'restore-client') {
+      const c = clients().find((x) => x.id === t.dataset.id);
+      if (!c) return;
+      if (c._inTrash === false) { toast(T('هذا العميل ليس في سلة المهملات'), 'err'); return; }
+      await api('client.restore', { id: c.id });
+      await refresh();
+      toast(T('تم استعادة العميل'), 'ok');
+      return;
+    }
+
+    if (act === 'add-payment') {
+      const c = clients().find((x) => x.id === t.dataset.id);
+      if (!c) return;
+      const amount = prompt(T('ادخل montant الدفعة:'));
+      if (!amount || isNaN(amount) || Number(amount) <= 0) { toast(T('مبلغ غير صحيح'), 'err'); return; }
+      const reason = prompt(T('ادخل سبب الدفعة:'));
+      if (!reason) { toast(T('السبب مطلوب'), 'err'); return; }
+      await api('payment.save', { clientId: c.id, amount: amount, reason: reason });
+      await refresh();
+      toast(T('تم تسجيل الدفعة'), 'ok');
       return;
     }
 
