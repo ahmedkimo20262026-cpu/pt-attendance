@@ -882,8 +882,9 @@ function validatePhone(phone, required) {
 function normalizeClientInput(data, existing, acc) {
   const c = existing || {};
   const isMgr = !!acc && acc.role === 'manager';
-  const canEditMoney = isMgr || (!!acc && acc.role === 'coach' && !!existing && existing.captainId === acc.refId);
-  if (acc && acc.role === 'coach' && existing && data._moneyOnly === true) {
+  const isCoach = !!acc && acc.role === 'coach';
+  const canEditMoney = isMgr || (isCoach && !!existing && existing.captainId === acc.refId);
+  if (isCoach && existing && data._moneyOnly === true) {
     return Object.assign({}, c, {
       total: toMoney(data.total),
       paid: toMoney(data.paid),
@@ -893,13 +894,15 @@ function normalizeClientInput(data, existing, acc) {
     name: cleanStr(data.name, 120),
     code: cleanStr(data.code, 40),
     phone: data.phone === undefined ? (c.phone || '') : normalizePhone(data.phone),
-    captainId: cleanStr(data.captainId, 40),
+    // عدم إرسال الكابتن (كما في نموذج الكابتن) لا يغيّر إسناد العميل الحالي
+    captainId: data.captainId === undefined ? (c.captainId || '') : cleanStr(data.captainId, 40),
     subStart: isIsoDate(data.subStart) ? data.subStart : '',
     subEnd: isIsoDate(data.subEnd) ? data.subEnd : '',
     sessions: toInt(data.sessions, 0, 5000) || 0,
     // المبلغ متاح للمدير ولكل كابتن على عملائه المربوطين فقط
-    total: canEditMoney ? toMoney(data.total) : (c.total || 0),
-    paid: canEditMoney ? toMoney(data.paid) : (c.paid || 0),
+    // (غياب الحقل في النموذج يعني الإبقاء على القيمة الحالية لا تصفيرها)
+    total: canEditMoney ? (data.total === undefined ? (c.total || 0) : toMoney(data.total)) : (c.total || 0),
+    paid: canEditMoney ? (data.paid === undefined ? (c.paid || 0) : toMoney(data.paid)) : (c.paid || 0),
     notes: cleanStr(data.notes, 500),
     active: data.active === undefined ? (c.active !== false) : !!data.active,
   };
@@ -955,12 +958,15 @@ const ops = {
     const id = data && data.id;
     if (id) {
       const c = findClient(id);
-      canTouchClient(acc, c);
-      if (acc.role !== 'manager' && acc.role !== 'reception' &&
-          !(acc.role === 'coach' && data._moneyOnly === true)) {
-        throw new HttpError(403, 'يمكنك إضافة عملاء فقط، لا التعديل على بيانات موجودة');
+      canTouchClient(acc, c); // المدير/الريسيبشن: الكل — الكابتن: عملاؤه فقط
+      if (acc.role !== 'manager' && acc.role !== 'reception' && acc.role !== 'coach') {
+        throw new HttpError(403, 'غير مصرح لك بتعديل بيانات العميل');
       }
-      const fields = normalizeClientInput(data, c, acc);
+      // الكابتن يعدّل عميله فقط ولا ينقله لكابتن آخر
+      const input = acc.role === 'coach'
+        ? Object.assign({}, data, { captainId: c.captainId })
+        : data;
+      const fields = normalizeClientInput(input, c, acc);
       const previousCaptainId = c.captainId;
       Object.assign(c, fields);
       if (fields.captainId !== previousCaptainId) {
@@ -970,12 +976,18 @@ const ops = {
       return { id: c.id };
     }
     // create
-    if (acc.role === 'coach') throw new HttpError(403, 'إضافة العملاء متاحة للمدير والريسيبشن فقط');
-    if (acc.role !== 'manager' && acc.role !== 'reception') {
+    if (acc.role !== 'manager' && acc.role !== 'reception' && acc.role !== 'coach') {
       throw new HttpError(403, 'غير مصرح');
     }
-    if (!cleanStr(data.captainId, 40)) throw new HttpError(400, 'اختر كابتن العميل من قائمة العملاء');
-    const fields = normalizeClientInput(data, null, acc);
+    // الكابتن يضيف عميلًا جديدًا يُسند إليه تلقائيًا
+    if (acc.role === 'coach' && !acc.refId) {
+      throw new HttpError(403, 'حسابك غير مرتبط بكابتن نشط');
+    }
+    const input = acc.role === 'coach'
+      ? Object.assign({}, data, { captainId: acc.refId || '' })
+      : data;
+    if (!cleanStr(input.captainId, 40)) throw new HttpError(400, 'اختر كابتن العميل من قائمة العملاء');
+    const fields = normalizeClientInput(input, null, acc);
     const distributedAt = new Date().toISOString().slice(0, 10);
     const c = Object.assign({
       id: uid('c'),
@@ -1143,9 +1155,14 @@ const ops = {
   },
 
   'client.delete'(acc, data) {
-    requireManager(acc);
     const i = db.clients.findIndex((x) => x.id === data.id);
     if (i < 0) throw new HttpError(404, 'العميل غير موجود');
+    // المدير يحذف أي عميل — الكابتن يحذف عملاءه فقط
+    if (acc.role !== 'manager') {
+      if (acc.role !== 'coach' || db.clients[i].captainId !== acc.refId) {
+        throw new HttpError(403, 'غير مصرح لك بحذف هذا العميل');
+      }
+    }
     const [removed] = db.clients.splice(i, 1);
     // سجل الحذف في deletionLog
     if (!Array.isArray(db.deletionLog)) db.deletionLog = [];
@@ -2027,6 +2044,10 @@ function activityExtra(op, data, result) {
       const c = db.clients.find((item) => item.id === id);
       const name = (c && c.name) || data.name || '';
       if (name) parts.push(name);
+    } else if (op === 'client.delete') {
+      const removed = (db.clientTrash || []).find((item) => item && item.client && item.client.id === data.id);
+      const name = (removed && removed.client && removed.client.name) || '';
+      if (name) parts.push(name);
     } else if (op === 'floorReport.save') {
       if (data.date) parts.push(data.date);
     }
@@ -2045,6 +2066,7 @@ function recordAccountActivity(acc, op, data, result) {
     'attendance.set': data.present ? 'تسجيل حضور' : 'تعديل / إلغاء حضور',
     'attendance.bulk': data.present ? 'تسجيل حضور جماعي' : 'إلغاء حضور جماعي',
     'client.save': data.id ? 'تعديل بيانات عميل' : 'إضافة عميل',
+    'client.delete': 'حذف عميل',
     'floorReport.save': 'تسليم قائمة فحص الفلور',
     'nutritionTraining.save': 'تحديث النظام الغذائي والتدريبي',
     'nutritionTraining.delete': 'حذف النظام الغذائي والتدريبي',

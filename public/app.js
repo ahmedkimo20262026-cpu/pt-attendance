@@ -1104,7 +1104,7 @@ function render() {
       <nav class="bottom-nav">${nav}</nav>
       <main class="main">${viewHtml()}</main>
     </div>
-    ${S.view === 'clients' && S.me.role !== 'coach' ? fabHtml() : ''}
+    ${S.view === 'clients' && S.me.role !== 'reception' ? fabHtml() : ''}
   `;
 
   if (focusId) {
@@ -1559,7 +1559,7 @@ function clientHtml() {
   const total = c.sessions || 0;
   const due = dueOf(c);
   const canEditMoney = S.me.role === 'manager' || S.me.role === 'coach';
-  const canEditInfo = S.me.role === 'manager' || S.me.role === 'reception';
+  const canEditInfo = S.me.role === 'manager' || S.me.role === 'reception' || S.me.role === 'coach';
   const showMoney = S.me.role === 'manager' || S.me.role === 'coach';
 
   return `
@@ -1685,7 +1685,7 @@ function clientHtml() {
 
     ${c.notes ? `<div class="card"><div class="card-title">${T("ملاحظات")}</div><div class="note">${esc(c.notes)}</div></div>` : ''}
 
-    ${S.me.role === 'manager' ? `
+    ${S.me.role === 'manager' || S.me.role === 'coach' ? `
     <div class="row-actions" style="margin-top:6px">
       <button class="btn sm outline" data-act="edit-client" data-id="${c.id}">${T("تعديل بيانات العميل")}</button>
       <button class="btn sm danger" data-act="del-client" data-id="${c.id}">${T("حذف")}</button>
